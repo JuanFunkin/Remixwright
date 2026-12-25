@@ -62,6 +62,15 @@ static void ApplyRemixDefaults() {
         CVarSave();
     }
 
+    // V8: the C buttons are gone for good (the C-Up one too, Navi is on D-pad Right) and the bow shows where it aims
+    const char* flag8 = CVAR_GENERAL("RemixDefaultsV8");
+    if (!CVarGetInteger(flag8, 0)) {
+        CVarSetInteger(CVAR_COSMETIC("HUD.CUpButton.PosType"), 4); // Hidden
+        CVarSetInteger(CVAR_ENHANCEMENT("BowReticle"), 1);
+        CVarSetInteger(flag8, 1);
+        CVarSave();
+    }
+
     if (CVarGetInteger(flag, 0)) {
         return;
     }
