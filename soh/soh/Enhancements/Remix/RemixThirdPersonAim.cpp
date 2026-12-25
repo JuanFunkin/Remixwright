@@ -1,4 +1,5 @@
 #include "RemixThirdPersonAim.h"
+#include "RemixCamera25D.h"
 
 #include <cmath>
 
@@ -37,12 +38,13 @@ static bool HoldsAimItem(Player* player) {
 }
 
 extern "C" int RemixThirdPersonAim_OverrideCamMode(Player* player, int* camMode) {
-    if (gPlayState == nullptr || !CVarGetInteger(CVAR_ENHANCEMENT("RemixThirdPersonAim"), 1) ||
-        !CVarGetInteger(CVAR_SETTING("FreeLook.Enabled"), 1)) {
+    const bool topDown = RemixCamera25D_IsActive();
+    if (gPlayState == nullptr || (!topDown && (!CVarGetInteger(CVAR_ENHANCEMENT("RemixThirdPersonAim"), 1) ||
+                                               !CVarGetInteger(CVAR_SETTING("FreeLook.Enabled"), 1)))) {
         return 0;
     }
     // Riding keeps the original aim, and so does anything that is not the player's own aiming
-    if ((player->stateFlags1 & (PLAYER_STATE1_ON_HORSE | PLAYER_STATE1_IN_WATER)) || !HoldsAimItem(player)) {
+    if ((player->stateFlags1 & (PLAYER_STATE1_ON_HORSE | PLAYER_STATE1_IN_WATER)) || !(HoldsAimItem(player) || (topDown && player->heldItemAction == PLAYER_IA_BOOMERANG))) {
         return 0;
     }
 
@@ -68,6 +70,15 @@ static void OnFrameUpdate() {
     Player* player = GET_PLAYER(gPlayState);
     bool aiming = player != nullptr && (gPlayState->state.frames - sLastRequestFrame) <= 2 &&
                   (player->stateFlags1 & PLAYER_STATE1_FIRST_PERSON) && player->unk_6AD == 2;
+
+    // The 2.5D camera does not follow the aim
+    if (aiming && RemixCamera25D_IsActive()) {
+        if (!sActive) {
+            sActive = true;
+            sWasManual = gPlayState->manualCamera;
+        }
+        return;
+    }
 
     if (!aiming) {
         if (sActive) {

@@ -1,4 +1,5 @@
 #include "global.h"
+#include "soh/Enhancements/Remix/RemixCamera25D.h"
 #include "vt.h"
 
 #include "overlays/actors/ovl_Arms_Hook/z_arms_hook.h"
@@ -2990,6 +2991,10 @@ s32 Ship_CalcShouldDrawAndUpdate(PlayState* play, Actor* actor, Vec3f* projected
 
     s32 multiplier = CVarGetInteger(CVAR_ENHANCEMENT("DisableDrawDistance"), 1);
     multiplier = MAX(multiplier, 1);
+    // Remix: the 2.5D camera is far above Link, so actors are drawn further away
+    if (RemixCamera25D_IsActive()) {
+        multiplier = MAX(multiplier, 2);
+    }
 
     // Some actors have a really short forward value, so we need to add to it before the multiplier to increase the
     // final strength of the forward culling

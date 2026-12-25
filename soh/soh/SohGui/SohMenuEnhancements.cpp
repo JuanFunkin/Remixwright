@@ -217,6 +217,20 @@ void SohMenu::AddMenuEnhancements() {
             .CVar(CVAR_ENHANCEMENT("RemixThirdPersonAim"))
             .Options(CheckboxOptions().DefaultValue(true).Tooltip(
                 "Aim from behind Link and keep walking at normal speed."));
+
+        remix.column = SECTION_COLUMN_2;
+        AddWidget(remix, "Camera", WIDGET_SEPARATOR_TEXT);
+        AddWidget(remix, "2.5D Camera", WIDGET_CVAR_CHECKBOX)
+            .CVar(CVAR_ENHANCEMENT("Remix25D.Enabled"))
+            .Options(CheckboxOptions().Tooltip(
+                "Play with a tilted top-down view, like A Link Between Worlds. Right stick turns the camera. While "
+                "aiming, the right stick points the shot, Jump and Y raise and lower it."));
+        AddWidget(remix, "2.5D Angle: %d", WIDGET_CVAR_SLIDER_INT)
+            .CVar(CVAR_ENHANCEMENT("Remix25D.Angle"))
+            .Options(IntSliderOptions().Min(35).Max(75).DefaultValue(55));
+        AddWidget(remix, "2.5D Distance: %d", WIDGET_CVAR_SLIDER_INT)
+            .CVar(CVAR_ENHANCEMENT("Remix25D.Distance"))
+            .Options(IntSliderOptions().Min(450).Max(1200).DefaultValue(750));
     }
 
     WidgetPath path = { "Enhancements", "Quality of Life", SECTION_COLUMN_1 };

@@ -1,4 +1,5 @@
 #include <libultraship/libultra.h>
+#include "soh/Enhancements/Remix/RemixCamera25D.h"
 #include "global.h"
 #include "vt.h"
 #include "soh/Enhancements/Remix/RemixThirdPersonAim.h"
@@ -7715,6 +7716,9 @@ Vec3s Camera_Update(Camera* camera) {
     if (camera->status == 3) {
         return camera->inputDir;
     }
+
+    // Remix of Harkinian: the 2.5D camera takes over from whatever the game chose this frame
+    RemixCamera25D_Apply(camera);
 
     // setting bgCheckId to the ret of Quake_Calc, and checking that
     // is required, it doesn't make too much sense though.

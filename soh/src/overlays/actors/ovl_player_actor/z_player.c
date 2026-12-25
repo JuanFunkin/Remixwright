@@ -5,6 +5,7 @@
  */
 
 #include <libultraship/libultra.h>
+#include "soh/Enhancements/Remix/RemixCamera25D.h"
 #include "global.h"
 
 #include "overlays/actors/ovl_Bg_Heavy_Block/z_bg_heavy_block.h"
@@ -12889,6 +12890,59 @@ static void Player_RemixAimMove(Player* this, PlayState* play) {
     }
 }
 
+// Remix: aiming in the 2.5D view. The right stick points the shot on the ground plane (without it, Link faces where
+// he walks), jump and Y raise and lower it, and otherwise it goes to the target in front, whatever its height.
+static void Player_RemixAim25D(Player* this, PlayState* play) {
+    static s32 sLastFrame = -100;
+    static u8 sManualPitch = 0;
+    Input* input = sControlInput;
+    s16 yaw = this->actor.shape.rot.y;
+    s16 pitch = 0;
+
+    if ((s32)play->state.frames - sLastFrame > 1) {
+        sManualPitch = 0;
+    }
+    sLastFrame = play->state.frames;
+
+    if ((SQ(input->cur.right_stick_x) + SQ(input->cur.right_stick_y)) > SQ(25)) {
+        yaw = Math_Atan2S(input->cur.right_stick_y, -input->cur.right_stick_x) +
+              Camera_GetInputDirYaw(GET_ACTIVE_CAM(play));
+    } else if (this->linearVelocity > 0.5f) {
+        yaw = this->yaw;
+    }
+    Math_ScaledStepToS(&this->actor.shape.rot.y, yaw, 0x1800);
+    this->actor.focus.rot.y = this->actor.shape.rot.y;
+
+    if (CHECK_BTN_ANY(input->cur.button, BTN_CUSTOM_REMIX_JUMP | BTN_CUSTOM_REMIX_Y)) {
+        sManualPitch = 1;
+        this->actor.focus.rot.x += CHECK_BTN_ALL(input->cur.button, BTN_CUSTOM_REMIX_Y) ? 0x200 : -0x200;
+        this->actor.focus.rot.x = CLAMP(this->actor.focus.rot.x, -0x3400, 0x3000);
+    } else if (!sManualPitch) {
+        static const u8 categories[] = { ACTORCAT_ENEMY, ACTORCAT_BOSS, ACTORCAT_SWITCH, ACTORCAT_PROP,
+                                         ACTORCAT_BG,    ACTORCAT_MISC };
+        f32 best = 900.0f;
+        s32 i;
+
+        for (i = 0; i < ARRAY_COUNT(categories); i++) {
+            Actor* actor = play->actorCtx.actorLists[categories[i]].head;
+            for (; actor != NULL; actor = actor->next) {
+                f32 dist = Math_Vec3f_DistXZ(&this->actor.world.pos, &actor->focus.pos);
+                s16 off = Math_Vec3f_Yaw(&this->actor.world.pos, &actor->focus.pos) - this->actor.shape.rot.y;
+                if ((actor->draw != NULL) && (dist > 40.0f) && (dist < best) && (ABS(off) < 0x0800)) {
+                    s16 candidate = -Math_Atan2S(
+                        dist, actor->focus.pos.y - (this->actor.world.pos.y + (LINK_IS_ADULT ? 50.0f : 30.0f)));
+                    if (ABS(candidate) < 0x2800) {
+                        best = dist;
+                        pitch = candidate;
+                    }
+                }
+            }
+        }
+        Math_ScaledStepToS(&this->actor.focus.rot.x, pitch, 0x600);
+    }
+    this->unk_6AE_rotFlags |= UNK6AE_ROT_FOCUS_X | UNK6AE_ROT_UPPER_X;
+}
+
 void Player_Action_8084B1D8(Player* this, PlayState* play) {
     s32 remixAimMove = RemixThirdPersonAim_IsActive() && !(this->stateFlags1 & PLAYER_STATE1_IN_WATER);
 
@@ -12922,6 +12976,8 @@ void Player_Action_8084B1D8(Player* this, PlayState* play) {
     } else if ((DECR(this->av2.actionVar2) == 0) || (this->unk_6AD != 2)) {
         if (func_8008F128(this)) {
             this->unk_6AE_rotFlags |= UNK6AE_ROT_FOCUS_X | UNK6AE_ROT_FOCUS_Y | UNK6AE_ROT_UPPER_X;
+        } else if (RemixThirdPersonAim_IsActive() && RemixCamera25D_IsActive()) {
+            Player_RemixAim25D(this, play);
         } else {
             this->actor.shape.rot.y = func_8084ABD8(play, this, 0, 0);
         }

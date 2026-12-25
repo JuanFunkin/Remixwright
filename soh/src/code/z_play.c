@@ -1,4 +1,5 @@
 #include "global.h"
+#include "soh/Enhancements/Remix/RemixCamera25D.h"
 #include "vt.h"
 
 #include <string.h>
@@ -193,7 +194,8 @@ void func_800BC88C(PlayState* play) {
 
 Gfx* Play_SetFog(PlayState* play, Gfx* gfx) {
     return Gfx_SetFog2(gfx, play->lightCtx.fogColor[0], play->lightCtx.fogColor[1], play->lightCtx.fogColor[2], 0,
-                       play->lightCtx.fogNear, 1000);
+                       // Remix: the far 2.5D camera would otherwise look at Link through fog
+                       RemixCamera25D_IsActive() ? MAX(play->lightCtx.fogNear, 996) : play->lightCtx.fogNear, 1000);
 }
 
 void Play_Destroy(GameState* thisx) {
