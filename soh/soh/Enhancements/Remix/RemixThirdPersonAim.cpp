@@ -101,20 +101,18 @@ static void OnFrameUpdate() {
     gPlayState->camY += (targetPitch - gPlayState->camY) * 0.4f;
 }
 
-// Aiming while walking is a walk, not a run: the speed is capped to a walking pace and does not go through the
-// sprint.
-static void RegisterAimSpeed() {
-    COND_VB_SHOULD(VB_PLAYER_MODIFY_FIRST_PERSON_SPEED, true, {
-        Player* player = va_arg(args, Player*);
-        f32* speedTarget = va_arg(args, f32*);
-        if (sActive && player != nullptr && speedTarget != nullptr) {
-            *speedTarget = CLAMP_MAX(*speedTarget, 6.0f);
+// While aiming from behind Link the left stick walks and only the right stick (or gyro) aims, whatever the general
+// first person settings say. The walking itself is in Player_Action_8084B1D8.
+static void RegisterAimSticks() {
+    COND_VB_SHOULD(VB_PLAYER_AIM_WITH_LEFT_STICK, true, {
+        if (sActive) {
+            *should = false;
         }
     });
 }
 
 static void RegisterRemixThirdPersonAim() {
-    RegisterAimSpeed();
+    RegisterAimSticks();
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnGameFrameUpdate>(OnFrameUpdate);
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSceneInit>([](int16_t) { sActive = false; });
 }

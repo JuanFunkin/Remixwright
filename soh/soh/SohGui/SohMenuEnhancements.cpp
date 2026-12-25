@@ -199,6 +199,26 @@ void SohMenu::AddMenuEnhancements() {
     AddMenuEntry("Enhancements", CVAR_SETTING("Menu.EnhancementsSidebarSection"));
 
     // Quality of Life
+    // Remix of Harkinian: the options added by the fork
+    {
+        WidgetPath remix = { "Enhancements", "Remix", SECTION_COLUMN_1 };
+        AddSidebarEntry("Enhancements", remix.sidebarName, 2);
+        AddWidget(remix, "Movement", WIDGET_SEPARATOR_TEXT);
+        AddWidget(remix, "Jump Button", WIDGET_CVAR_CHECKBOX)
+            .CVar(CVAR_ENHANCEMENT("RemixJump"))
+            .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+                "Jump like with the Roc's Feather, without any item. Change the button in "
+                "Settings > Controls > Jump and Extra Buttons."));
+        AddWidget(remix, "Sprint After Rolling", WIDGET_CVAR_CHECKBOX)
+            .CVar(CVAR_ENHANCEMENT("RemixSprint"))
+            .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+                "Keep the action button held after a roll to run faster."));
+        AddWidget(remix, "Third Person Aiming", WIDGET_CVAR_CHECKBOX)
+            .CVar(CVAR_ENHANCEMENT("RemixThirdPersonAim"))
+            .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+                "Aim from behind Link and keep walking at normal speed."));
+    }
+
     WidgetPath path = { "Enhancements", "Quality of Life", SECTION_COLUMN_1 };
     AddSidebarEntry("Enhancements", path.sidebarName, 3);
     path.column = SECTION_COLUMN_1;

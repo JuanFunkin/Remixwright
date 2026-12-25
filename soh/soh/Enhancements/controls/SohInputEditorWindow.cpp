@@ -1625,9 +1625,9 @@ void SohInputEditorWindow::DrawLinkTab() {
             DrawButtonLine("M2", portIndex, BTN_CUSTOM_MODIFIER2);
         }
 
-        if (ImGui::CollapsingHeader("X and Y Buttons", NULL, ImGuiTreeNodeFlags_DefaultOpen)) {
-            DrawButtonLine("X (jump)", portIndex, BTN_CUSTOM_REMIX_X);
-            DrawButtonLine("Y (future use)", portIndex, BTN_CUSTOM_REMIX_Y);
+        if (ImGui::CollapsingHeader("Jump and Extra Buttons", NULL, ImGuiTreeNodeFlags_DefaultOpen)) {
+            DrawButtonLine("Jump", portIndex, BTN_CUSTOM_REMIX_X);
+            DrawButtonLine("Aim down (2.5D camera)", portIndex, BTN_CUSTOM_REMIX_Y);
         }
 
         if (ImGui::CollapsingHeader("Ocarina Controls")) {

@@ -296,6 +296,8 @@ void Player_Action_808464B0(Player* this, PlayState* play);
 void Player_Action_80846578(Player* this, PlayState* play);
 void Player_Action_8084B1D8(Player* this, PlayState* play);
 extern bool RocsFeather_Jump(Player* player);
+// Remix: set by rolling with A held, cleared when A is let go or Link stops
+static u8 sRemixSprint = 0;
 void Player_Action_Talk(Player* this, PlayState* play);
 void Player_Action_8084B78C(Player* this, PlayState* play);
 void Player_Action_8084B898(Player* this, PlayState* play);
@@ -8891,11 +8893,11 @@ void Player_Action_80842180(Player* this, PlayState* play) {
 
         if (!func_8083C484(this, &speedTarget, &yawTarget)) {
             if (GameInteractor_Should(VB_PLAYER_MODIFY_RUN_SPEED, true, this, &speedTarget, &yawTarget)) {
-                // Remix: hold A while running freely to sprint. The run animation follows linearVelocity, so it
-                // plays faster by itself.
-                if (CHECK_BTN_ALL(sControlInput->cur.button, BTN_A) && (speedTarget > 0.0f) && (sFloorType != 7) &&
+                // Remix: keep A held after a roll to sprint, as in the remake. The run animation follows
+                // linearVelocity, so it plays faster by itself.
+                if (sRemixSprint && (speedTarget > 0.0f) && (sFloorType != 7) &&
                     !(this->stateFlags1 & PLAYER_STATE1_IN_WATER)) {
-                    speedTarget *= 1.5f;
+                    speedTarget *= 1.35f;
                 }
                 func_8083DF68(this, speedTarget, yawTarget);
                 func_8083DDC8(this, play);
@@ -12105,26 +12107,39 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
         sUseHeldItem = sHeldItemButtonIsHeldDown = 0;
         sSavedCurrentMask = this->currentMask;
 
-        // Remix: holding A while running freely is the sprint. The press of A must not turn into a roll or a
-        // jump attack, so it is taken away unless there is something to interact with right here.
-        if ((this->actionFunc == Player_Action_80842180) && !Player_FriendlyLockOnOrParallel(this) &&
-            this->interactRangeActor == NULL && (play->msgCtx.msgMode == 0) &&
-            CHECK_BTN_ALL(input->cur.button, BTN_A) && !(this->stateFlags1 & PLAYER_STATE1_IN_WATER)) {
-            input->press.button &= ~BTN_A;
+        // Remix: rolling with A held arms the sprint. Letting go of A, or coming to a stop, ends it.
+        if (!CHECK_BTN_ALL(input->cur.button, BTN_A) || !CVarGetInteger(CVAR_ENHANCEMENT("RemixSprint"), 1)) {
+            sRemixSprint = 0;
+        } else if (this->actionFunc == Player_Action_Roll) {
+            sRemixSprint = 1;
+        } else if ((this->actionFunc == Player_Action_Idle) && (this->linearVelocity == 0.0f) &&
+                   (sControlStickMagnitude == 0.0f)) {
+            sRemixSprint = 0;
         }
 
         // Remix: jump with the X button while idle or running on the ground.
         if (CHECK_BTN_ALL(input->press.button, BTN_CUSTOM_REMIX_JUMP) &&
+            CVarGetInteger(CVAR_ENHANCEMENT("RemixJump"), 1) &&
             ((this->actionFunc == Player_Action_Idle) || (this->actionFunc == Player_Action_80842180) ||
              (this->actionFunc == Player_Action_8084227C) || (this->actionFunc == Player_Action_808407CC) ||
-             (this->actionFunc == Player_Action_8084193C) || (this->actionFunc == Player_Action_80840450)) &&
+             (this->actionFunc == Player_Action_8084193C) || (this->actionFunc == Player_Action_80840450) ||
+             (this->actionFunc == Player_Action_8084251C) || (this->actionFunc == Player_Action_808423EC)) &&
             (this->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && (this->actor.category == ACTORCAT_PLAYER) &&
             !(this->stateFlags1 & (PLAYER_STATE1_IN_WATER | PLAYER_STATE1_IN_CUTSCENE | PLAYER_STATE1_CARRYING_ACTOR |
                                    PLAYER_STATE1_ON_HORSE | PLAYER_STATE1_CLIMBING_LEDGE)) &&
             !(this->stateFlags2 & PLAYER_STATE2_OCARINA_PLAYING) && (play->transitionTrigger == TRANS_TRIGGER_OFF) &&
             (sFloorType != 7) && (this->unk_6AD == 0)) {
-            // Same jump as the Roc's Feather, without needing the item
-            RocsFeather_Jump(this);
+            // Same jump as the Roc's Feather, without needing the item. It keeps the momentum Link had: a standing
+            // jump goes straight up, a running or sprinting one goes as far as he was running.
+            f32 momentum = this->linearVelocity;
+            s16 momentumYaw = this->yaw;
+
+            if (RocsFeather_Jump(this)) {
+                this->linearVelocity = CLAMP(momentum, 0.0f, 9.0f);
+                if (momentum > 0.5f) {
+                    this->yaw = this->actor.world.rot.y = momentumYaw;
+                }
+            }
         }
 
         if (GameInteractor_Should(VB_EXECUTE_PLAYER_ACTION_FUNC, !(this->stateFlags3 & PLAYER_STATE3_PAUSE_ACTION_FUNC),
@@ -12822,12 +12837,68 @@ void func_8084B158(PlayState* play, Player* this, Input* input, f32 arg3) {
     LinkAnimation_Update(play, &this->skelAnime);
 }
 
+// Remix: walking while aiming from behind Link. Normal running speed, and the legs follow the direction of travel
+// relative to where Link aims (forward, sideways or backwards). It must be queued before the upper body, which then
+// puts the aiming pose back on top of the walk cycle.
+static void Player_RemixAimMove(Player* this, PlayState* play) {
+    static f32 sLegPhase = 0.0f;
+    f32 speedTarget = 0.0f;
+    s16 yawTarget = this->actor.shape.rot.y;
+    u8 firstPerson = this->unk_6AD;
+    s32 moving;
+
+    // Movement ignores the stick while unk_6AD says Link is in first person
+    this->unk_6AD = 0;
+    moving = Player_GetMovementSpeedAndYaw(this, &speedTarget, &yawTarget, SPEED_MODE_CURVED, play);
+    this->unk_6AD = firstPerson;
+
+    if (moving && (speedTarget > 0.0f)) {
+        this->yaw = yawTarget;
+    } else {
+        speedTarget = 0.0f;
+    }
+    Math_AsymStepToF(&this->linearVelocity, speedTarget, 1.5f, 1.5f);
+
+    if (this->linearVelocity > 0.5f) {
+        s16 rel = (s16)(this->yaw - this->actor.shape.rot.y);
+        LinkAnimationHeader* anim = GET_PLAYER_ANIM(PLAYER_ANIMGROUP_walk, this->modelAnimType);
+        f32 direction = 1.0f;
+        f32 length;
+
+        if (ABS(rel) > 0x6000) {
+            direction = -1.0f; // backwards: the walk cycle played in reverse
+        } else if (ABS(rel) > 0x2000) {
+            anim = (rel > 0) ? GET_PLAYER_ANIM(PLAYER_ANIMGROUP_side_walkL, this->modelAnimType)
+                             : GET_PLAYER_ANIM(PLAYER_ANIMGROUP_side_walkR, this->modelAnimType);
+        }
+
+        length = Animation_GetLastFrame(anim) + 1.0f;
+        sLegPhase += direction * (0.018f + 0.0075f * this->linearVelocity) * (R_UPDATE_RATE * 0.5f);
+        while (sLegPhase >= 1.0f) {
+            sLegPhase -= 1.0f;
+        }
+        while (sLegPhase < 0.0f) {
+            sLegPhase += 1.0f;
+        }
+        LinkAnimation_LoadToJoint(play, &this->skelAnime, anim, sLegPhase * (length - 1.0f));
+        // Step sounds follow the same cycle
+        func_8084029C(this, 1.0f + (0.3f * this->linearVelocity));
+    } else {
+        sLegPhase = 0.0f;
+        LinkAnimation_LoadToJoint(play, &this->skelAnime, Player_GetIdleAnim(this), 0.0f);
+    }
+}
+
 void Player_Action_8084B1D8(Player* this, PlayState* play) {
+    s32 remixAimMove = RemixThirdPersonAim_IsActive() && !(this->stateFlags1 & PLAYER_STATE1_IN_WATER);
+
     if (this->stateFlags1 & PLAYER_STATE1_IN_WATER) {
         func_8084B000(this);
         if (GameInteractor_Should(VB_PLAYER_FIRST_PERSON_DECELERATE, true, this)) {
             func_8084AEEC(this, &this->linearVelocity, 0, this->actor.shape.rot.y);
         }
+    } else if (remixAimMove) {
+        Player_RemixAimMove(this, play);
     } else if (GameInteractor_Should(VB_PLAYER_FIRST_PERSON_DECELERATE, true, this)) {
         Player_DecelerateToZero(this);
     }
@@ -12856,26 +12927,9 @@ void Player_Action_8084B1D8(Player* this, PlayState* play) {
         }
     }
 
-    if (GameInteractor_Should(VB_PLAYER_FIRST_PERSON_ALIGN_YAW, true, this)) {
+    if (!(remixAimMove && (this->linearVelocity != 0.0f)) &&
+        GameInteractor_Should(VB_PLAYER_FIRST_PERSON_ALIGN_YAW, true, this)) {
         this->yaw = this->actor.shape.rot.y;
-    }
-
-    // Remix of Harkinian: while aiming from behind Link, the legs walk with the movement. The upper body keeps its
-    // aiming pose, only the lower body takes the walk cycle.
-    if ((this->actionFunc == Player_Action_8084B1D8) && RemixThirdPersonAim_IsActive() &&
-        !(this->stateFlags1 & PLAYER_STATE1_IN_WATER)) {
-        LinkAnimationHeader* runAnim = GET_PLAYER_ANIM(PLAYER_ANIMGROUP_run, this->modelAnimType);
-        s32 walking = (this->skelAnime.animation == runAnim);
-
-        if (this->linearVelocity > 0.5f) {
-            if (!walking) {
-                Player_AnimChangeLoopMorph(play, this, runAnim);
-                this->unk_864 = this->unk_868 = 0.0f;
-            }
-            func_80841EE4(this, play);
-        } else if (walking) {
-            Player_AnimPlayOnce(play, this, Player_GetIdleAnim(this));
-        }
     }
 }
 

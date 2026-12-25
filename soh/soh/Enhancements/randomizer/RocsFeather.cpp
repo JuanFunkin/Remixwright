@@ -41,7 +41,7 @@ extern "C" bool RocsFeather_Jump(Player* player) {
         effectsScale = 1.5f;
     }
 
-    Vec3f effectsPos = player->actor.home.pos;
+    Vec3f effectsPos = player->actor.world.pos;
     effectsPos.y += 3;
 
     EffectSsGRipple_Spawn(gPlayState, &effectsPos, static_cast<s16>(200 * effectsScale),
