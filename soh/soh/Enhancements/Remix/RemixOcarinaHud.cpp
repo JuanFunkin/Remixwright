@@ -14,6 +14,7 @@
 #include "soh/ResourceManagerHelpers.h"
 #include "RemixOcarinaMic.h"
 #include "RemixItemSelector.h"
+#include "RemixPauseMenu.h"
 #include "RemixUi.h"
 
 extern "C" {
@@ -635,6 +636,7 @@ class RemixOcarinaHudWindow final : public Ship::GuiWindow {
     void Draw() override {
         RemixOcarinaHud_Draw();
         RemixItemSelector_Draw();
+        RemixPauseMenu_Draw();
     }
 };
 

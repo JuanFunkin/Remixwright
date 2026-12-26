@@ -18,6 +18,9 @@ int RemixItemSelector_Update(struct PlayState* play);
 // 1 while the selector is open
 int RemixItemSelector_IsOpen(void);
 
+// Puts the item of an inventory slot in the box. The pause menu uses it too.
+void RemixItemSelector_PutInBox(struct PlayState* play, int item, int slot);
+
 #ifdef __cplusplus
 }
 

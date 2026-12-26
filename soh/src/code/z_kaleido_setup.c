@@ -1,4 +1,5 @@
 #include "global.h"
+#include "soh/Enhancements/Remix/RemixPauseMenu.h"
 
 s16 sKaleidoSetupKscpPos0[] = { PAUSE_QUEST, PAUSE_EQUIP, PAUSE_ITEM, PAUSE_MAP };
 f32 sKaleidoSetupEyeX0[] = { 0.0f, 64.0f, 0.0f, -64.0f };
@@ -19,11 +20,21 @@ void KaleidoSetup_Update(PlayState* play) {
         gSaveContext.magicState != MAGIC_STATE_FILL &&
         (play->sceneNum != SCENE_BOMBCHU_BOWLING_ALLEY || !Flags_GetSwitch(play, 0x38))) {
 
+        // Remix of Harkinian: the map tab of the new pause menu asks for the original screen, on its map page
+        s32 classicMap = RemixPauseMenu_TakeClassicMap();
+
+        if (classicMap) {
+            pauseCtx->pageIndex = PAUSE_EQUIP;
+        }
+
         if (CHECK_BTN_ALL(input->cur.button, BTN_L) && CHECK_BTN_ALL(input->press.button, BTN_CUP)) {
             if (BREG(0)) {
                 pauseCtx->debugState = 3;
             }
-        } else if (CHECK_BTN_ALL(input->press.button, BTN_START)) {
+        } else if (classicMap || CHECK_BTN_ALL(input->press.button, BTN_START)) {
+            if (!classicMap && RemixPauseMenu_TryOpen(play)) {
+                return;
+            }
 
             gSaveContext.prevHudVisibilityMode = gSaveContext.hudVisibilityMode;
 

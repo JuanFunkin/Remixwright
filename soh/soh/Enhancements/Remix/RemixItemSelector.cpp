@@ -1,5 +1,6 @@
 #include "RemixItemSelector.h"
 #include "RemixUi.h"
+#include "RemixPauseMenu.h"
 
 #include <algorithm>
 #include <cmath>
@@ -314,6 +315,10 @@ void ReadDirection(Input* in, int& dx, int& dy) {
 
 } // namespace
 
+extern "C" void RemixItemSelector_PutInBox(PlayState* play, int item, int slot) {
+    PutInBox(play, item, slot);
+}
+
 extern "C" int RemixItemSelector_Update(PlayState* play) {
     if (!Enabled()) {
         if (sOpen) {
@@ -497,6 +502,9 @@ static std::string UseButtonName() {
 // The item box: the item inside and, under it, the button that uses it. It lives on the C-Left slot of the game, which
 // is the only one of the four left.
 static void DrawItemBox() {
+    if (RemixPauseMenu_IsOpen()) {
+        return;
+    }
     if (gPlayState == nullptr || !Enabled()) {
         return;
     }

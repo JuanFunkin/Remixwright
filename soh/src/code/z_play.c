@@ -15,6 +15,7 @@
 #include "soh/SaveManager.h"
 #include "soh/Enhancements/Remix/RemixFileSelect.h"
 #include "soh/Enhancements/Remix/RemixItemSelector.h"
+#include "soh/Enhancements/Remix/RemixPauseMenu.h"
 #include "soh/framebuffer_effects.h"
 
 #include <time.h>
@@ -701,7 +702,10 @@ void Play_Update(PlayState* play) {
     gSegments[5] = VIRTUAL_TO_PHYSICAL(play->objectCtx.status[play->objectCtx.subKeepIndex].segment);
     gSegments[2] = VIRTUAL_TO_PHYSICAL(play->sceneSegment);
 
-    // Remix of Harkinian: while the item selector is open the game does not advance
+    // Remix of Harkinian: while the pause menu or the item selector is open the game does not advance
+    if (RemixPauseMenu_Update(play)) {
+        return;
+    }
     if (RemixItemSelector_Update(play)) {
         return;
     }

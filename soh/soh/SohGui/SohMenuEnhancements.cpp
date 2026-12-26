@@ -220,6 +220,10 @@ void SohMenu::AddMenuEnhancements() {
 
         remix.column = SECTION_COLUMN_2;
         AddWidget(remix, "Camera", WIDGET_SEPARATOR_TEXT);
+        AddWidget(remix, "Remake Pause Menu", WIDGET_CVAR_CHECKBOX)
+            .CVar(CVAR_ENHANCEMENT("RemixPauseMenu"))
+            .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+                "START opens a pause menu in the style of the remake. The original screen stays on its Map tab."));
         AddWidget(remix, "2.5D Camera", WIDGET_CVAR_CHECKBOX)
             .CVar(CVAR_ENHANCEMENT("Remix25D.Enabled"))
             .Options(CheckboxOptions().Tooltip(
