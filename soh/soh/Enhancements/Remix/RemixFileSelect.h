@@ -27,6 +27,8 @@ typedef enum {
     REMIX_FS_SFX_ERROR,
 } RemixFsSfx;
 
+// The next time the title menu shows, Continue is the selected entry
+void RemixFileSelect_PreselectContinue(void);
 // Shown or hidden for this frame
 void RemixFileSelect_SetVisible(int visible);
 // Game input for this frame (edge triggered, with stick repeat already applied). Returns the sound to play.

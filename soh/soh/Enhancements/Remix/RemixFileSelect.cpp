@@ -14,6 +14,7 @@
 #include <ship/window/gui/GuiWindow.h>
 #include <libultraship/bridge/consolevariablebridge.h>
 
+#include "RemixUi.h"
 #include "soh/SaveManager.h"
 #include "soh/OTRGlobals.h"
 #include "soh/Enhancements/FileSelectEnhancements.h"
@@ -22,6 +23,7 @@
 #include "soh/util.h"
 
 extern "C" {
+#include "z64item.h"
 void FileChoose_UpdateRandomizerSpoilerFile(void);
 uint8_t Randomizer_IsSeedGenerated();
 uint8_t Randomizer_IsSpoilerLoaded();
@@ -155,7 +157,7 @@ std::string DateText(const SaveFileMetaInfo& meta) {
     localtime_r(&t, &local);
 #endif
     char buf[32];
-    std::strftime(buf, sizeof(buf), "%Y-%m-%d  %H:%M", &local);
+    std::strftime(buf, sizeof(buf), "%d/%m/%Y %H:%M", &local);
     return buf;
 }
 
@@ -545,6 +547,75 @@ bool Hovered(ImVec2 mouse, ImVec2 a, ImVec2 b) {
     return mouse.x >= a.x && mouse.x <= b.x && mouse.y >= a.y && mouse.y <= b.y;
 }
 
+// The small picture of a save card: the sky and hills of a day in Hyrule, with the sword Link had
+void DrawThumbnail(ImDrawList* dl, ImVec2 a, ImVec2 b, const SaveFileMetaInfo& meta) {
+    const float w = b.x - a.x;
+    const float h = b.y - a.y;
+    // Each place keeps its own colors
+    const int hue = meta.savedSceneNum < 0 ? 0 : meta.savedSceneNum % 4;
+    const ImU32 skies[4] = { IM_COL32(64, 110, 170, 255), IM_COL32(40, 70, 66, 255), IM_COL32(120, 62, 34, 255),
+                             IM_COL32(44, 40, 80, 255) };
+    const ImU32 grounds[4] = { IM_COL32(64, 100, 48, 255), IM_COL32(34, 66, 40, 255), IM_COL32(94, 48, 28, 255),
+                               IM_COL32(52, 48, 66, 255) };
+    dl->PushClipRect(a, b, true);
+    dl->AddRectFilledMultiColor(a, b, skies[hue], skies[hue], IM_COL32(220, 190, 140, 255),
+                                IM_COL32(220, 190, 140, 255));
+    dl->AddCircleFilled(ImVec2(a.x + w * 0.22f, a.y + h * 1.12f), w * 0.42f, grounds[hue], 40);
+    dl->AddCircleFilled(ImVec2(a.x + w * 0.86f, a.y + h * 1.22f), w * 0.46f, grounds[hue], 40);
+    // Bit 1 of the equipment is the Master Sword
+    ImTextureID sword = RemixUi::ItemIcon((meta.equipment & 2) ? ITEM_SWORD_MASTER : ITEM_SWORD_KOKIRI);
+    if (sword != nullptr) {
+        const float s = h * 0.34f;
+        dl->AddImage(sword, ImVec2(a.x + w * 0.5f - s, a.y + h * 0.5f - s),
+                     ImVec2(a.x + w * 0.5f + s, a.y + h * 0.5f + s));
+    }
+    dl->PopClipRect();
+    dl->AddRect(a, b, IM_COL32(20, 14, 8, 255), 0.0f, 0, 2.0f);
+}
+
+void DrawSaveCard(ImDrawList* dl, ImVec2 a, ImVec2 b, float unit, const Entry& e, bool lit) {
+    const SaveFileMetaInfo& meta = *e.meta;
+    RemixUi::Panel(dl, a, b, unit * 16.0f, RemixUi::kCard, RemixUi::kCardEdge, unit * 2.0f);
+    if (lit) {
+        const float o = unit * 4.0f;
+        RemixUi::Panel(dl, ImVec2(a.x - o, a.y - o), ImVec2(b.x + o, b.y + o), unit * 19.0f, IM_COL32(0, 0, 0, 0),
+                       IM_COL32(235, 244, 255, 255), unit * 3.5f);
+    }
+    const float h = b.y - a.y;
+    const ImVec2 ta(a.x + unit * 8.0f, a.y + unit * 8.0f);
+    const ImVec2 tb(ta.x + (h - unit * 16.0f) * 1.7f, b.y - unit * 8.0f);
+    DrawThumbnail(dl, ta, tb, meta);
+
+    const float x = tb.x + unit * 24.0f;
+    const std::string date = DateText(meta);
+    RemixUi::Text(dl, unit * 21.0f, ImVec2(x, a.y + unit * 12.0f), RemixUi::kCream, date);
+    float tagX = x + RemixUi::TextWidth(unit * 21.0f, date.c_str()) + (date.empty() ? 0.0f : unit * 16.0f);
+    RemixUi::Triforce(dl, ImVec2(tagX, a.y + unit * 22.0f), unit * 20.0f, RemixUi::kCream);
+
+    std::string kind = KindText(e.slot);
+    if (e.slot < SaveManager::PlaythroughFiles) {
+        kind += " " + std::to_string(e.slot + 1);
+    }
+    const float kw = RemixUi::TextWidth(unit * 19.0f, kind.c_str());
+    const float hexX = b.x - h * 0.55f;
+    ImVec2 ka(hexX - h * 0.55f - kw - unit * 40.0f, a.y + unit * 9.0f);
+    ImVec2 kb(ka.x + kw + unit * 28.0f, ka.y + unit * 27.0f);
+    dl->AddRectFilled(ka, kb, IM_COL32(70, 52, 30, 255), unit * 13.0f);
+    RemixUi::Text(dl, unit * 19.0f, ImVec2(ka.x + unit * 14.0f, ka.y + unit * 4.0f), RemixUi::kCream, kind);
+
+    const std::string title = PlaceName(meta);
+    RemixUi::Text(dl, unit * 29.0f, ImVec2(x, a.y + unit * 40.0f), e.compatible ? RemixUi::kCream : RemixUi::kDim,
+                  title);
+    const std::string player = DecodeName(meta);
+    dl->AddText(ImGui::GetFont(), unit * 17.0f,
+                ImVec2(x + RemixUi::TextWidth(unit * 29.0f, title.c_str()) + unit * 14.0f, a.y + unit * 50.0f),
+                RemixUi::kDim, player.c_str());
+    dl->AddLine(ImVec2(x, a.y + unit * 76.0f), ImVec2(hexX - h * 0.6f, a.y + unit * 76.0f),
+                IM_COL32(60, 44, 24, 255), unit * 2.0f);
+    RemixUi::Hearts(dl, ImVec2(x, a.y + unit * 82.0f), unit * 8.0f, meta.healthCapacity, meta.healthCapacity);
+    RemixUi::Medallions(dl, ImVec2(hexX, a.y + h * 0.5f), h * 0.42f, meta.questItems);
+}
+
 void DrawSetup(ImDrawList* dl, ImFont* font, ImGuiViewport* vp, float unit, ImVec2 mouse, bool clicked) {
     const float cx = vp->Pos.x + vp->Size.x * 0.5f;
     const bool moved = ImGui::GetIO().MouseDelta.x != 0.0f || ImGui::GetIO().MouseDelta.y != 0.0f;
@@ -752,6 +823,10 @@ static std::chrono::steady_clock::time_point sLastBeat = std::chrono::steady_clo
 
 static void Beat() {
     sLastBeat = std::chrono::steady_clock::now();
+}
+
+void RemixFileSelect_PreselectContinue(void) {
+    sState.mainIndex = 1;
 }
 
 void RemixFileSelect_SetVisible(int visible) {
@@ -1205,7 +1280,7 @@ void RemixFileSelect_Draw() {
                      ImGui::GetColorU32(kGold), kCategoryNames[std::clamp(sState.category, 0, (int)CAT_COUNT - 1)]);
 
         auto list = BuildList(sState.category);
-        const float rowH = unit * 78.0f;
+        const float rowH = unit * 134.0f;
         const float listTop = vp->Pos.y + unit * 110.0f;
         const float listBottom = vp->Pos.y + vp->Size.y - unit * 80.0f;
         const int visibleRows = std::max(1, (int)((listBottom - listTop) / rowH));
@@ -1237,41 +1312,9 @@ void RemixFileSelect_Draw() {
                     ActivateList(list);
                 }
             }
-            const bool lit = sState.listIndex == i;
-            dl->AddRectFilled(a, b, lit ? IM_COL32(240, 205, 100, 60) : IM_COL32(255, 255, 255, 22), unit * 8.0f);
-            if (lit) {
-                dl->AddRect(a, b, IM_COL32(240, 205, 100, 230), unit * 8.0f, 0, unit * 2.5f);
-            }
             (void)selected;
-
-            const ImVec4 main = e.compatible ? (lit ? kGold : kText) : kDim;
-            const float pad = unit * 22.0f;
-            std::string title = PlaceName(*e.meta);
-            dl->AddText(font, unit * 28.0f, ImVec2(a.x + pad, a.y + unit * 8.0f), ImGui::GetColorU32(main),
-                        title.c_str());
-            std::string info = DecodeName(*e.meta) + "   " + std::to_string(e.meta->health / 16) + " hearts";
-            dl->AddText(font, unit * 21.0f, ImVec2(a.x + pad, a.y + unit * 42.0f), ImGui::GetColorU32(kDim),
-                        info.c_str());
-
-            // Right side: autosave tag and date
-            std::string date = DateText(*e.meta);
-            ImVec2 dsz = font->CalcTextSizeA(unit * 22.0f, FLT_MAX, 0.0f, date.c_str());
-            dl->AddText(font, unit * 22.0f, ImVec2(b.x - pad - dsz.x, a.y + unit * 10.0f), ImGui::GetColorU32(kText),
-                        date.c_str());
-            std::string kind = KindText(e.slot);
-            if (e.slot < SaveManager::PlaythroughFiles) {
-                kind += " " + std::to_string(e.slot + 1);
-            }
-            ImVec2 ksz = font->CalcTextSizeA(unit * 20.0f, FLT_MAX, 0.0f, kind.c_str());
-            ImVec2 kp(b.x - pad - ksz.x, a.y + unit * 42.0f);
-            if (SaveManager::IsAutosaveSlot(e.slot)) {
-                dl->AddRectFilled(ImVec2(kp.x - unit * 10.0f, kp.y - unit * 2.0f),
-                                  ImVec2(kp.x + ksz.x + unit * 10.0f, kp.y + ksz.y + unit * 2.0f),
-                                  IM_COL32(70, 130, 220, 200), unit * 6.0f);
-                dl->AddText(font, unit * 20.0f, kp, IM_COL32(255, 255, 255, 255), kind.c_str());
-            } else {
-                dl->AddText(font, unit * 20.0f, kp, ImGui::GetColorU32(kDim), kind.c_str());
-            }
+            DrawSaveCard(dl, ImVec2(a.x + unit * 6.0f, a.y + unit * 5.0f), ImVec2(b.x - unit * 6.0f, b.y - unit * 4.0f),
+                         unit, e, sState.listIndex == i);
         }
         dl->PopClipRect();
 
