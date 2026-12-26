@@ -22,7 +22,13 @@ int RemixOcarinaMic_GetStatus(void);
 // The note being sung: 0 = D4 (A), 1 = F4 (C-Down), 2 = A4 (C-Right), 3 = B4 (C-Left), 4 = D5 (C-Up). -1 = none
 int RemixOcarinaMic_GetNote(void);
 
-// Pitch heard right now as a position over the five ocarina lines: 0.0 (D4) to 4.0 (D5), fractions in between.
+// The note being heard, also before it is steady enough to count (same numbers as GetNote)
+int RemixOcarinaMic_GetHeardNote(void);
+
+// How loud a sound has to be to count, on the same 0.0 to 1.0 scale as GetVolume
+float RemixOcarinaMic_GetGate(void);
+
+// Pitch heard right now as a position over the five ocarina lines: 0.0 (D4) to 4.0 (D5).
 // Returns a negative value when no pitch is heard.
 float RemixOcarinaMic_GetPitchLevel(void);
 

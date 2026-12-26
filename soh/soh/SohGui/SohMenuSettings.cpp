@@ -199,7 +199,7 @@ void SohMenu::AddMenuSettings() {
         .CVar(CVAR_SETTING("RemixOcarinaMic.Enabled"))
         .Options(CheckboxOptions().Tooltip(
             "Lets you hum, whistle or play the tune into the microphone to play the Ocarina. The pitch you sing is "
-            "turned into the closest of the five notes, in any octave.\n\n"
+            "turned into the closest of the five notes, in any octave. Headphones work best.\n\n"
             "The microphone is only used while the Ocarina is out, and is never recorded or saved. Turning this "
             "option on is the permission to use it."));
     {
@@ -224,6 +224,10 @@ void SohMenu::AddMenuSettings() {
                          .Tooltip("The microphone used to play the Ocarina. If nothing is heard with the default one, "
                                   "pick your microphone from this list. The list is read when the game starts."));
     }
+    AddWidget(path, "Microphone Sensitivity: %d", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_SETTING("RemixOcarinaMic.Sensitivity"))
+        .Options(IntSliderOptions().Min(1).Max(10).DefaultValue(5).Tooltip(
+            "Higher hears quieter sounds. Lower it if noise around you plays notes."));
     AddWidget(path, "Open App Files Folder", WIDGET_BUTTON)
         .RaceDisable(false)
         .Callback([](WidgetInfo& info) {
