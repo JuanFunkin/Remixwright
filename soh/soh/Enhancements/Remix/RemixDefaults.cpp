@@ -1,11 +1,19 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <libultraship/controller/controldeck/ControlDeck.h>
 #include <ship/Context.h>
+#include <ship/window/Window.h>
+#include <ship/window/gui/Gui.h>
+#include <ship/controller/controldevice/controller/mapping/mouse/MouseButtonToButtonMapping.h>
 
 #include "soh/ShipInit.hpp"
 #include "soh/cvar_prefixes.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/OTRGlobals.h"
+
+extern "C" {
+#include "z64.h"
+#include "variables.h"
+}
 
 // Remix of Harkinian: settings that start different from Ship of Harkinian, to match the remake.
 //
@@ -75,6 +83,15 @@ static void ApplyRemixDefaults() {
         CVarSave();
     }
 
+    // V9: the mouse aims and turns the camera
+    const char* flag9 = CVAR_GENERAL("RemixDefaultsV9");
+    if (!CVarGetInteger(flag9, 0)) {
+        CVarSetInteger(CVAR_SETTING("EnableMouse"), 1);
+        CVarSetInteger(CVAR_SETTING("AutoCaptureMouse"), 1);
+        CVarSetInteger(flag9, 1);
+        CVarSave();
+    }
+
     if (CVarGetInteger(flag, 0)) {
         return;
     }
@@ -125,8 +142,62 @@ static void BindRemixButtons() {
     CVarSave();
 }
 
+// Left click uses the item of the box (hold to aim, release to shoot) and right click is Z-targeting. Added once, and
+// only when nothing of the mouse is on those buttons yet.
+static void BindRemixMouse() {
+    const char* flag = CVAR_GENERAL("RemixMouseBound");
+    if (CVarGetInteger(flag, 0)) {
+        return;
+    }
+
+    auto controller = Ship::Context::GetRawInstance()->GetControlDeck()->GetControllerByPort(0);
+    if (controller == nullptr) {
+        return;
+    }
+
+    const std::pair<CONTROLLERBUTTONS_T, Ship::MouseBtn> binds[] = { { BTN_CLEFT, Ship::LUS_MOUSE_BTN_LEFT },
+                                                                     { BTN_Z, Ship::LUS_MOUSE_BTN_RIGHT } };
+    for (auto [bitmask, mouse] : binds) {
+        auto button = controller->GetButton(bitmask);
+        if (button == nullptr || button->HasMappingsForPhysicalDeviceType(Ship::PhysicalDeviceType::Mouse)) {
+            continue;
+        }
+        auto mapping = std::make_shared<Ship::MouseButtonToButtonMapping>(0, bitmask, mouse);
+        button->AddButtonMapping(mapping);
+        mapping->SaveToConfig();
+        button->SaveButtonMappingIdsToConfig();
+    }
+
+    CVarSetInteger(flag, 1);
+    CVarSave();
+}
+
+// The mouse is captured only while Link is being played: the menus and the file select need the cursor
+static uint32_t sFrame = 0;
+static uint32_t sPlayerFrame = 0;
+
+static void UpdateRemixMouseCapture() {
+    static int sCaptured = -1;
+    sFrame++;
+    const bool playing = sPlayerFrame != 0 && sFrame - sPlayerFrame <= 2 && gSaveContext.gameMode == 0;
+    const int want = playing && CVarGetInteger(CVAR_SETTING("EnableMouse"), 0) &&
+                     CVarGetInteger(CVAR_SETTING("AutoCaptureMouse"), 1);
+    if (want == sCaptured) {
+        return;
+    }
+    sCaptured = want;
+    auto window = Ship::Context::GetRawInstance()->GetWindow();
+    window->SetAutoCaptureMouse(want);
+    window->SetMouseCapture(want && !window->GetGui()->GetMenuOrMenubarVisible());
+}
+
 static void RegisterRemixButtonBindings() {
-    COND_HOOK(OnGameFrameUpdate, true, BindRemixButtons);
+    COND_HOOK(OnGameFrameUpdate, true, []() {
+        BindRemixButtons();
+        BindRemixMouse();
+        UpdateRemixMouseCapture();
+    });
+    COND_HOOK(OnPlayerUpdate, true, []() { sPlayerFrame = sFrame; });
 }
 
 static RegisterShipInitFunc bindingsInitFunc(RegisterRemixButtonBindings);

@@ -223,14 +223,18 @@ void SohMenu::AddMenuEnhancements() {
         AddWidget(remix, "2.5D Camera", WIDGET_CVAR_CHECKBOX)
             .CVar(CVAR_ENHANCEMENT("Remix25D.Enabled"))
             .Options(CheckboxOptions().Tooltip(
-                "Play with a tilted top-down view, like A Link Between Worlds. Right stick turns the camera. While "
-                "aiming, the right stick points the shot, Jump and Y raise and lower it."));
+                "Play with a tilted top-down view, like A Link Between Worlds. The mouse or the right stick turn the "
+                "camera. While aiming they point the shot, also up and down."));
         AddWidget(remix, "2.5D Angle: %d", WIDGET_CVAR_SLIDER_INT)
             .CVar(CVAR_ENHANCEMENT("Remix25D.Angle"))
             .Options(IntSliderOptions().Min(35).Max(75).DefaultValue(55));
         AddWidget(remix, "2.5D Distance: %d", WIDGET_CVAR_SLIDER_INT)
             .CVar(CVAR_ENHANCEMENT("Remix25D.Distance"))
             .Options(IntSliderOptions().Min(450).Max(1200).DefaultValue(750));
+        AddWidget(remix, "Invert Mouse Aim Y", WIDGET_CVAR_CHECKBOX)
+            .CVar(CVAR_SETTING("Controls.InvertMouseAimY"))
+            .Options(CheckboxOptions().Tooltip(
+                "Mouse aiming: moving the mouse up looks down. The mouse itself is turned on in the Controls settings."));
     }
 
     WidgetPath path = { "Enhancements", "Quality of Life", SECTION_COLUMN_1 };

@@ -1,11 +1,13 @@
 #include "RemixCamera25D.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/cvar_prefixes.h"
+#include "soh/Enhancements/controls/Mouse.h"
 
 extern "C" {
 #include "z64.h"
@@ -21,6 +23,7 @@ namespace {
 PlayState* sPlay = nullptr;
 int sLastFrame = -100; // last frame the 2.5D camera was applied
 s16 sYaw = 0;          // direction the camera looks along
+float sTilt = 0.0f;    // degrees the camera comes down to see what Link aims at overhead
 Vec3f sAt = { 0.0f, 0.0f, 0.0f };
 
 bool Wanted(Camera* camera) {
@@ -68,6 +71,7 @@ extern "C" void RemixCamera25D_Apply(Camera* camera) {
         // Start behind Link, on the nearest eighth of a turn
         sYaw = static_cast<s16>(((player->actor.shape.rot.y + 0x1000) & 0xE000));
         sAt = target;
+        sTilt = 0.0f;
     } else {
         sAt.x += (target.x - sAt.x) * 0.5f;
         sAt.y += (target.y - sAt.y) * 0.25f;
@@ -78,8 +82,20 @@ extern "C" void RemixCamera25D_Apply(Camera* camera) {
         sAt = target;
     }
 
-    // The right stick turns the camera, except while aiming, when it points the shot
-    if (!RemixThirdPersonAim_IsActive()) {
+    // The right stick and the mouse turn the camera. While aiming they point the shot instead, and the camera turns
+    // on its own to stay behind where Link aims, so every direction is in view.
+    float tilt = 0.0f;
+    if (RemixThirdPersonAim_IsActive()) {
+        const s16 diff = static_cast<s16>(player->actor.shape.rot.y - sYaw);
+        sYaw = static_cast<s16>(sYaw + static_cast<s16>(diff * 0.25f));
+        // Looking up: bring the camera down so the target is on screen
+        const float up = -player->actor.focus.rot.x * (180.0f / 32768.0f);
+        tilt = up > 0.0f ? up * 0.9f : 0.0f;
+    } else {
+        s16 mouseYaw;
+        s16 mousePitch;
+        Mouse_GetAimDelta(&mouseYaw, &mousePitch);
+        sYaw = static_cast<s16>(sYaw + mouseYaw);
         const int x = play->state.input[0].cur.right_stick_x;
         if (std::abs(x) > 15) {
             const int invert = CVarGetInteger(CVAR_SETTING("FreeLook.InvertXAxis"), 0) ? -1 : 1;
@@ -88,7 +104,9 @@ extern "C" void RemixCamera25D_Apply(Camera* camera) {
         }
     }
 
-    const float pitch = CVarGetInteger(CVAR_ENHANCEMENT("Remix25D.Angle"), 55) * (M_PI / 180.0f);
+    sTilt += (tilt - sTilt) * 0.3f;
+    const float degrees = CVarGetInteger(CVAR_ENHANCEMENT("Remix25D.Angle"), 55) - sTilt;
+    const float pitch = std::max(8.0f, degrees) * (M_PI / 180.0f);
     const float dist = static_cast<float>(CVarGetInteger(CVAR_ENHANCEMENT("Remix25D.Distance"), 750));
     const float yaw = sYaw * (M_PI / 32768.0f);
 

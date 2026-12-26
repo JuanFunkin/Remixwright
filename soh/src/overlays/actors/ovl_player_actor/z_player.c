@@ -5,6 +5,7 @@
  */
 
 #include <libultraship/libultra.h>
+#include "soh/Enhancements/controls/Mouse.h"
 #include "soh/Enhancements/Remix/RemixCamera25D.h"
 #include "global.h"
 
@@ -12890,34 +12891,45 @@ static void Player_RemixAimMove(Player* this, PlayState* play) {
     }
 }
 
-// Remix: aiming in the 2.5D view. The right stick points the shot on the ground plane (without it, Link faces where
-// he walks), jump and Y raise and lower it, and otherwise it goes to the target in front, whatever its height.
+// Remix: aiming in the 2.5D view. The mouse or the right stick point the shot, left and right and also up and down.
+// Until the player touches them, the shot goes to the target in front, whatever its height.
 static void Player_RemixAim25D(Player* this, PlayState* play) {
     static s32 sLastFrame = -100;
-    static u8 sManualPitch = 0;
+    static u8 sManualAim = 0;
     Input* input = sControlInput;
-    s16 yaw = this->actor.shape.rot.y;
     s16 pitch = 0;
+    s16 turnYaw;
+    s16 turnPitch;
+    s32 stickX = input->cur.right_stick_x;
+    s32 stickY = input->cur.right_stick_y;
+    s32 mirrored = CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) ? -1 : 1;
 
     if ((s32)play->state.frames - sLastFrame > 1) {
-        sManualPitch = 0;
+        sManualAim = 0;
     }
     sLastFrame = play->state.frames;
 
-    if ((SQ(input->cur.right_stick_x) + SQ(input->cur.right_stick_y)) > SQ(25)) {
-        yaw = Math_Atan2S(input->cur.right_stick_y, -input->cur.right_stick_x) +
-              Camera_GetInputDirYaw(GET_ACTIVE_CAM(play));
-    } else if (this->linearVelocity > 0.5f) {
-        yaw = this->yaw;
+    Mouse_GetAimDelta(&turnYaw, &turnPitch);
+    // Right stick: finer near the middle, stick up looks up
+    if (ABS(stickX) > 10) {
+        turnYaw -= (s16)(stickX * ABS(stickX) * 0.22f * mirrored);
     }
-    Math_ScaledStepToS(&this->actor.shape.rot.y, yaw, 0x1800);
-    this->actor.focus.rot.y = this->actor.shape.rot.y;
+    if (ABS(stickY) > 10) {
+        turnPitch -= (s16)(stickY * ABS(stickY) * 0.18f);
+    }
+    // Gyro, where there is one
+    if (fabsf(input->cur.gyro_y) > 0.01f) {
+        turnYaw += (s16)(input->cur.gyro_y * 750.0f * mirrored);
+    }
+    if (fabsf(input->cur.gyro_x) > 0.01f) {
+        turnPitch += (s16)(-input->cur.gyro_x * 750.0f);
+    }
 
-    if (CHECK_BTN_ANY(input->cur.button, BTN_CUSTOM_REMIX_JUMP | BTN_CUSTOM_REMIX_Y)) {
-        sManualPitch = 1;
-        this->actor.focus.rot.x += CHECK_BTN_ALL(input->cur.button, BTN_CUSTOM_REMIX_Y) ? 0x200 : -0x200;
-        this->actor.focus.rot.x = CLAMP(this->actor.focus.rot.x, -0x3400, 0x3000);
-    } else if (!sManualPitch) {
+    if ((turnYaw != 0) || (turnPitch != 0)) {
+        sManualAim = 1;
+        this->actor.shape.rot.y += turnYaw;
+        this->actor.focus.rot.x = CLAMP(this->actor.focus.rot.x + turnPitch, -14000, 14000);
+    } else if (!sManualAim) {
         static const u8 categories[] = { ACTORCAT_ENEMY, ACTORCAT_BOSS, ACTORCAT_SWITCH, ACTORCAT_PROP,
                                          ACTORCAT_BG,    ACTORCAT_MISC };
         f32 best = 900.0f;
@@ -12940,6 +12952,7 @@ static void Player_RemixAim25D(Player* this, PlayState* play) {
         }
         Math_ScaledStepToS(&this->actor.focus.rot.x, pitch, 0x600);
     }
+    this->actor.focus.rot.y = this->actor.shape.rot.y;
     this->unk_6AE_rotFlags |= UNK6AE_ROT_FOCUS_X | UNK6AE_ROT_UPPER_X;
 }
 

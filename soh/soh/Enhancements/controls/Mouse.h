@@ -10,6 +10,7 @@ extern "C" {
 void Mouse_UpdateAll();
 void Mouse_RecenterCursor();
 void Mouse_HandleThirdPerson(f32* newCamX, f32* newCamY);
+void Mouse_GetAimDelta(s16* yaw, s16* pitch);
 void Mouse_HandleFirstPerson(struct Player* player);
 void Mouse_HandleShield(f32* sp50, f32* sp54);
 bool Mouse_HandleQuickspin(bool* should, s8* iter2, s8* sp3C);

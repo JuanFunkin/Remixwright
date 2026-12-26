@@ -46,20 +46,28 @@ void Mouse_HandleThirdPerson(f32* newCamX, f32* newCamY) {
     }
 }
 
-void Mouse_HandleFirstPerson(Player* player) {
+// Movement of the mouse as aim angles: right turns right, up looks up (unless inverted in the menu)
+void Mouse_GetAimDelta(s16* yaw, s16* pitch) {
+    *yaw = 0;
+    *pitch = 0;
+    if (!MOUSE_ENABLED) {
+        return;
+    }
     f32 xAxisMulti = CVarGetFloat(CVAR_SETTING("FirstPersonCameraSensitivity.X"), 1.0f);
     f32 yAxisMulti = CVarGetFloat(CVAR_SETTING("FirstPersonCameraSensitivity.Y"), 1.0f);
-    s8 invertXAxisMulti = ((CVarGetInteger(CVAR_SETTING("Controls.InvertAimingXAxis"), 0) &&
-                            !CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0)) ||
-                           (!CVarGetInteger(CVAR_SETTING("Controls.InvertAimingXAxis"), 0) &&
-                            CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0)))
-                              ? -1
-                              : 1;
-    s8 invertYAxisMulti = CVarGetInteger(CVAR_SETTING("Controls.InvertAimingYAxis"), 1) ? -1 : 1;
-    if (MOUSE_ENABLED) {
-        player->actor.focus.rot.y -= static_cast<int16_t>(mouseCoordRel.x * 6.0f * xAxisMulti * invertXAxisMulti);
-        player->actor.focus.rot.x += static_cast<int16_t>(mouseCoordRel.y * 6.0f * yAxisMulti * invertYAxisMulti);
-    }
+    s32 mirrored = CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) ? -1 : 1;
+    s32 invertY = CVarGetInteger(CVAR_SETTING("Controls.InvertMouseAimY"), 0) ? -1 : 1;
+    *yaw = static_cast<int16_t>(-mouseCoordRel.x * 6.0f * xAxisMulti * mirrored);
+    *pitch = static_cast<int16_t>(mouseCoordRel.y * 6.0f * yAxisMulti * invertY);
+}
+
+void Mouse_HandleFirstPerson(Player* player) {
+    s16 yaw;
+    s16 pitch;
+
+    Mouse_GetAimDelta(&yaw, &pitch);
+    player->actor.focus.rot.y += yaw;
+    player->actor.focus.rot.x += pitch;
 }
 
 void Mouse_RecenterCursor() {
