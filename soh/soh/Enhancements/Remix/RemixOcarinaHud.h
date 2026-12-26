@@ -2,8 +2,9 @@
 
 // Remix of Harkinian: the HUD shown while the ocarina is out, laid out like the remake.
 //  - Bottom: one thin line of hints (songbook, the five note buttons, cancel).
-//  - ZL opens the songbook: a ring of the songs Link knows and, for the selected one, a parchment with the notes.
-//  - When the microphone option is on, a small staff in a corner shows the note level that is heard.
+//  - ZL opens the songbook: the songs in two groups on the left (melodies, warp songs) and, for the selected one, its
+//    notes on a sheet of music on the right.
+//  - When the microphone option is on, a panel at the top shows how loud it hears and which note.
 // It is drawn behind everything else on the game's own view, so it is part of the screen and never a window.
 
 #ifdef __cplusplus

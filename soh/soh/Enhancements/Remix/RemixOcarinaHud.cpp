@@ -14,6 +14,7 @@
 #include "soh/ResourceManagerHelpers.h"
 #include "RemixOcarinaMic.h"
 #include "RemixItemSelector.h"
+#include "RemixUi.h"
 
 extern "C" {
 #include "z64.h"
@@ -60,6 +61,8 @@ const SongEntry kSongs[] = {
       IM_COL32(240, 225, 110, 255) },
 };
 constexpr int kSongCount = sizeof(kSongs) / sizeof(kSongs[0]);
+// The first six are the melodies, the rest the warp songs
+constexpr int kGroupSize = 6;
 
 // The five notes from low to high (D4 F4 A4 B4 D5) are played with A, C-Down, C-Right, C-Left and C-Up for now.
 // The index is the same one the game uses for its ocarina buttons.
@@ -70,6 +73,8 @@ bool sPrevZ = false;
 int sPrevStickDir = 0;
 bool sPrevLeft = false;
 bool sPrevRight = false;
+bool sPrevUp = false;
+bool sPrevDown = false;
 bool sPrevA = false;
 int sDemoStartFrame = 0;
 bool sDemoPlaying = false; // "Listen to the melody": the game plays the song and the notes follow it
@@ -348,97 +353,122 @@ void DrawSongIcon(ImDrawList* dl, ImVec2 c, float r, int index, bool known, bool
     }
 }
 
-void DrawSongbook(ImDrawList* dl, ImVec2 vpPos, ImVec2 vpSize, float unit) {
-    // Soft dim so the ring and the parchment read over the scene
-    dl->AddRectFilled(vpPos, ImVec2(vpPos.x + vpSize.x, vpPos.y + vpSize.y), IM_COL32(0, 0, 0, 110));
-
-    const float cx = vpPos.x + vpSize.x * 0.5f;
-    const float ringY = vpPos.y + vpSize.y * 0.30f;
-    const float rx = vpSize.x * 0.30f;
-    const float ry = vpSize.y * 0.12f;
-    const float iconR = 25.0f * unit;
-
+// The list on the left: melodies and warp songs, each under its own heading
+void DrawSongList(ImDrawList* dl, ImVec2 a, float width, float unit) {
+    const float rowH = 31.0f * unit;
+    float y = a.y;
     for (int i = 0; i < kSongCount; i++) {
-        float t = static_cast<float>(i) / (kSongCount - 1);
-        float ang = 3.14159265f * (1.0f - t) * 0.82f + 3.14159265f * 0.09f; // an arc open to the bottom
-        ImVec2 c(cx + rx * std::cos(ang), ringY - ry * std::sin(ang) + ry * 0.6f);
-        DrawSongIcon(dl, c, iconR * (i == sSelected ? 1.18f : 1.0f), i, Known(kSongs[i]), i == sSelected);
+        if (i % kGroupSize == 0) {
+            y += i == 0 ? 0.0f : 12.0f * unit;
+            const char* heading = i == 0 ? "Melodies" : "Warp Songs";
+            RemixUi::Text(dl, 19.0f * unit, ImVec2(a.x + 6.0f * unit, y), RemixUi::kGold, heading);
+            const float lineX = a.x + 16.0f * unit + RemixUi::TextWidth(19.0f * unit, heading);
+            dl->AddLine(ImVec2(lineX, y + 11.0f * unit), ImVec2(a.x + width, y + 11.0f * unit), RemixUi::kCardEdge,
+                        1.5f * unit);
+            y += 28.0f * unit;
+        }
+        const bool known = Known(kSongs[i]);
+        const bool sel = i == sSelected;
+        const ImVec2 r0(a.x, y);
+        const ImVec2 r1(a.x + width, y + rowH - 3.0f * unit);
+        dl->AddRectFilled(r0, r1, sel ? IM_COL32(150, 108, 44, 255) : IM_COL32(0, 0, 0, 70), 4.0f * unit);
+        if (sel) {
+            dl->AddRect(r0, r1, RemixUi::kCream, 4.0f * unit, 0, 2.0f * unit);
+        }
+        const float mid = (r0.y + r1.y) * 0.5f;
+        DrawSongIcon(dl, ImVec2(r0.x + 18.0f * unit, mid), 11.0f * unit, i, known, false);
+        RemixUi::Text(dl, 19.0f * unit, ImVec2(r0.x + 38.0f * unit, mid - 9.5f * unit),
+                      known ? RemixUi::kCream : RemixUi::kDim, known ? kSongs[i].name : "- - - - -");
+        y += rowH;
     }
+}
 
-    // Parchment: the texture already has the staff and the clef drawn on it
+// The selected song on the right: its name, what it does, the staff and the buttons in order
+void DrawSongDetail(ImDrawList* dl, ImVec2 a, ImVec2 b, float unit) {
     const SongEntry& s = kSongs[sSelected];
     const bool known = Known(s);
-    ImTextureID parchment = CustomTexture("RemixParchment");
-    const float pw = 580.0f * unit;
-    const float ph = parchment != nullptr ? pw * 233.0f / 635.0f : 215.0f * unit;
-    ImVec2 p0(cx - pw * 0.5f, vpPos.y + vpSize.y * 0.52f);
-    ImVec2 p1(p0.x + pw, p0.y + ph);
-    if (parchment != nullptr) {
-        dl->AddImage(parchment, p0, p1);
-    } else {
-        dl->AddRectFilled(p0, p1, IM_COL32(236, 224, 190, 245), 10.0f * unit);
-        dl->AddRect(p0, p1, IM_COL32(150, 120, 70, 255), 10.0f * unit, 0, 3.0f);
+    const float cx = (a.x + b.x) * 0.5f;
+    const float width = b.x - a.x;
+
+    DrawSongIcon(dl, ImVec2(cx, a.y + 30.0f * unit), 28.0f * unit, sSelected, known, false);
+    RemixUi::TextCentered(dl, 34.0f * unit, ImVec2(cx, a.y + 82.0f * unit), known ? RemixUi::kCream : RemixUi::kDim,
+                          known ? s.name : "???");
+    RemixUi::TextWrapped(dl, 18.0f * unit, cx, a.y + 108.0f * unit, width - 40.0f * unit, RemixUi::kDim,
+                         known ? s.description : "You have not learned this song yet.");
+
+    // Sheet of parchment with the five lines, the low note on the bottom one
+    const ImVec2 p0(a.x + 10.0f * unit, a.y + 166.0f * unit);
+    const ImVec2 p1(b.x - 10.0f * unit, p0.y + 170.0f * unit);
+    dl->AddRectFilledMultiColor(p0, p1, IM_COL32(240, 228, 195, 255), IM_COL32(232, 217, 180, 255),
+                                IM_COL32(214, 195, 152, 255), IM_COL32(226, 209, 168, 255));
+    dl->AddRect(p0, p1, IM_COL32(140, 108, 62, 255), 2.0f * unit, 0, 3.0f * unit);
+    const float staffTop = p0.y + 41.0f * unit;
+    const float lineGap = 22.0f * unit;
+    const float staffL = p0.x + 28.0f * unit;
+    const float staffR = p1.x - 28.0f * unit;
+    for (int i = 0; i < 5; i++) {
+        const float y = staffTop + lineGap * i;
+        dl->AddLine(ImVec2(p0.x + 14.0f * unit, y), ImVec2(p1.x - 14.0f * unit, y), IM_COL32(110, 82, 48, 190),
+                    1.5f * unit);
+    }
+    if (!known) {
+        return;
     }
 
-    const ImU32 ink = IM_COL32(70, 50, 30, 255);
-    const char* title = known ? s.name : "???";
-    {
-        // The name over the parchment
-        const float size = 30.0f * unit;
-        float w = TextWidth(size, title);
-        DrawText(dl, size, ImVec2(cx - w * 0.5f, p0.y - 44.0f * unit), IM_COL32(255, 255, 255, 255), title);
-    }
-
-    // The five lines of the texture (measured on the 635 x 233 image), low note on the bottom line
-    float staffTop;
-    float lineGap;
-    float staffL;
-    float staffR;
-    if (parchment != nullptr) {
-        staffTop = p0.y + ph * (78.0f / 233.0f);
-        lineGap = ph * (21.75f / 233.0f);
-        staffL = p0.x + pw * (165.0f / 635.0f);
-        staffR = p0.x + pw * (545.0f / 635.0f);
-    } else {
-        staffL = p0.x + 90.0f * unit;
-        staffR = p1.x - 40.0f * unit;
-        staffTop = p0.y + 62.0f * unit;
-        lineGap = 14.0f * unit;
-        for (int i = 0; i < 5; i++) {
-            float y = staffTop + lineGap * i;
-            dl->AddLine(ImVec2(staffL - 40.0f * unit, y), ImVec2(staffR, y), IM_COL32(70, 50, 30, 200), 1.4f);
+    const OcarinaSongButtons& song = gOcarinaSongButtons[s.songId];
+    const float step = (staffR - staffL) / 8.0f;
+    const float startX = cx - step * song.numButtons * 0.5f;
+    const int playing = DemoNoteIndex();
+    for (int i = 0; i < song.numButtons; i++) {
+        const int btn = std::clamp<int>(song.buttonsIndex[i], 0, 4);
+        const ImVec2 at(startX + step * (i + 0.5f), staffTop + lineGap * (4 - btn));
+        // While the melody plays, the current note lights up
+        if (playing == i) {
+            dl->AddCircleFilled(at, 26.0f * unit, IM_COL32(255, 190, 40, 170), 24);
         }
+        DrawNoteGlyph(dl, at, (playing == i ? 17.0f : 14.0f) * unit, btn);
     }
 
-    if (known) {
-        const OcarinaSongButtons& song = gOcarinaSongButtons[s.songId];
-        const int count = std::max<int>(1, song.numButtons);
-        const float step = (staffR - staffL) / std::max(count, 6);
-        const float noteR = lineGap * 0.62f;
-        for (int i = 0; i < song.numButtons; i++) {
-            int btn = std::clamp<int>(song.buttonsIndex[i], 0, 4);
-            float y = staffTop + lineGap * (4 - btn);
-            float x = staffL + step * (i + 0.5f);
-            // While the melody plays, the current note lights up
-            const bool lit = DemoNoteIndex() == i;
-            const float pop = lit ? 1.3f : 1.0f;
-            if (lit) {
-                dl->AddCircleFilled(ImVec2(x, y), noteR * 1.9f, IM_COL32(255, 235, 140, 170), 24);
-            }
-            DrawNoteGlyph(dl, ImVec2(x, y), noteR * pop, btn);
-        }
-    } else {
-        const char* t = "You have not learned this song yet.";
-        float w = TextWidth(18.0f * unit, t);
-        dl->AddText(ImGui::GetFont(), 18.0f * unit, ImVec2(cx - w * 0.5f, staffTop + lineGap * 2 - 9.0f * unit), ink,
-                    t);
+    // The same notes in a row, to read them in order at a glance
+    const float seqY = p1.y + 34.0f * unit;
+    const float seqStep = 40.0f * unit;
+    const float seqX = cx - seqStep * song.numButtons * 0.5f;
+    for (int i = 0; i < song.numButtons; i++) {
+        const ImVec2 at(seqX + seqStep * (i + 0.5f), seqY);
+        dl->AddRectFilled(ImVec2(at.x - 18.0f * unit, at.y - 18.0f * unit),
+                          ImVec2(at.x + 18.0f * unit, at.y + 18.0f * unit),
+                          playing == i ? IM_COL32(150, 108, 44, 255) : IM_COL32(0, 0, 0, 120), 4.0f * unit);
+        DrawNoteGlyph(dl, at, 13.0f * unit, std::clamp<int>(song.buttonsIndex[i], 0, 4));
     }
+    RemixUi::TextCentered(dl, 18.0f * unit, ImVec2(cx, seqY + 40.0f * unit), RemixUi::kGold,
+                          sDemoPlaying ? "Playing..." : "Press A to listen");
+}
 
-    if (known) {
-        const float size = 17.0f * unit;
-        float w = TextWidth(size, s.description);
-        dl->AddText(ImGui::GetFont(), size, ImVec2(cx - w * 0.5f, p1.y - ph * (46.0f / 233.0f)), ink, s.description);
+void DrawSongbook(ImDrawList* dl, ImVec2 vpPos, ImVec2 vpSize, float unit) {
+    dl->AddRectFilled(vpPos, ImVec2(vpPos.x + vpSize.x, vpPos.y + vpSize.y), IM_COL32(0, 0, 0, 140));
+
+    // Fits narrow windows too
+    unit = std::min(unit, vpSize.x / 1000.0f);
+    const float cx = vpPos.x + vpSize.x * 0.5f;
+    const float cy = vpPos.y + vpSize.y * 0.51f;
+    const ImVec2 a(cx - 450.0f * unit, cy - 265.0f * unit);
+    const ImVec2 b(cx + 450.0f * unit, cy + 265.0f * unit);
+    RemixUi::Panel(dl, a, b, 18.0f * unit, RemixUi::kWoodDark, RemixUi::kCardEdge, 3.0f * unit);
+
+    int learned = 0;
+    for (const SongEntry& s : kSongs) {
+        learned += Known(s) ? 1 : 0;
     }
+    RemixUi::TextCentered(dl, 30.0f * unit, ImVec2(cx, a.y + 30.0f * unit), RemixUi::kGold, "Songs");
+    const std::string count = std::to_string(learned) + " / " + std::to_string(kSongCount);
+    RemixUi::Text(dl, 19.0f * unit,
+                  ImVec2(b.x - 30.0f * unit - RemixUi::TextWidth(19.0f * unit, count.c_str()), a.y + 21.0f * unit),
+                  RemixUi::kDim, count);
+    dl->AddLine(ImVec2(a.x + 24.0f * unit, a.y + 55.0f * unit), ImVec2(b.x - 24.0f * unit, a.y + 55.0f * unit),
+                RemixUi::kCardEdge, 2.0f * unit);
+
+    DrawSongList(dl, ImVec2(a.x + 30.0f * unit, a.y + 68.0f * unit), 300.0f * unit, unit);
+    DrawSongDetail(dl, ImVec2(a.x + 360.0f * unit, a.y + 66.0f * unit), ImVec2(b.x - 26.0f * unit, b.y), unit);
 }
 
 // A small line of text in the corner: what the microphone is doing
@@ -453,30 +483,45 @@ void DrawMicIcon(ImDrawList* dl, ImVec2 c, float h, ImU32 color) {
     dl->AddLine(ImVec2(c.x - w * 0.6f, c.y + h * 0.5f), ImVec2(c.x + w * 0.6f, c.y + h * 0.5f), color, h * 0.075f);
 }
 
-// Top and middle of the screen: the microphone icon and what it hears. Orange = waiting, green = receiving.
+// Top of the screen: what the microphone hears. The bar is its loudness (the mark is how loud a sound must be to
+// count) and the five notes light up as they are heard.
 void DrawMicStatus(ImDrawList* dl, ImVec2 vpPos, ImVec2 vpSize, float unit) {
     const int status = RemixOcarinaMic_GetStatus();
-    const char* text = "Waiting for audio...";
-    ImU32 color = IM_COL32(255, 165, 50, 255);
+    const char* text = "Hum or whistle a note";
+    ImU32 color = IM_COL32(255, 175, 60, 255);
     if (status == 3) {
-        text = "Receiving audio...";
-        color = IM_COL32(110, 230, 120, 255);
+        text = "Listening";
+        color = IM_COL32(120, 230, 130, 255);
     } else if (status == 1) {
         text = "Microphone not available";
         color = IM_COL32(255, 110, 100, 255);
     }
-    const float size = 26.0f * unit;
-    const float iconH = 34.0f * unit;
-    const float w = TextWidth(size, text);
-    const float total = iconH * 0.7f + 12.0f * unit + w;
-    const float x0 = vpPos.x + vpSize.x * 0.5f - total * 0.5f;
-    const float y = vpPos.y + 38.0f * unit;
-    dl->AddRectFilled(ImVec2(x0 - 18.0f * unit, y - 24.0f * unit), ImVec2(x0 + total + 18.0f * unit, y + 24.0f * unit),
-                      IM_COL32(0, 0, 0, 150), 14.0f * unit);
-    DrawMicIcon(dl, ImVec2(x0 + iconH * 0.35f, y), iconH, color);
-    const ImVec2 tp(x0 + iconH * 0.7f + 12.0f * unit, y - size * 0.5f);
-    dl->AddText(ImGui::GetFont(), size, ImVec2(tp.x + 1.5f, tp.y + 1.5f), IM_COL32(0, 0, 0, 200), text);
-    dl->AddText(ImGui::GetFont(), size, tp, color, text);
+    const float cx = vpPos.x + vpSize.x * 0.5f;
+    const ImVec2 a(cx - 250.0f * unit, vpPos.y + 14.0f * unit);
+    const ImVec2 b(cx + 250.0f * unit, a.y + 62.0f * unit);
+    RemixUi::Panel(dl, a, b, 12.0f * unit, IM_COL32(20, 14, 10, 220), RemixUi::kCardEdge, 2.0f * unit);
+    DrawMicIcon(dl, ImVec2(a.x + 30.0f * unit, a.y + 31.0f * unit), 34.0f * unit, color);
+    RemixUi::Text(dl, 18.0f * unit, ImVec2(a.x + 54.0f * unit, a.y + 10.0f * unit), color, text);
+
+    const ImVec2 m0(a.x + 54.0f * unit, a.y + 39.0f * unit);
+    const float barW = 190.0f * unit;
+    const float volume = std::sqrt(RemixOcarinaMic_GetVolume());
+    dl->AddRectFilled(m0, ImVec2(m0.x + barW, m0.y + 9.0f * unit), IM_COL32(0, 0, 0, 200), 4.0f * unit);
+    dl->AddRectFilled(m0, ImVec2(m0.x + barW * volume, m0.y + 9.0f * unit), color, 4.0f * unit);
+    const float gateX = m0.x + barW * std::sqrt(RemixOcarinaMic_GetGate());
+    dl->AddLine(ImVec2(gateX, m0.y - 3.0f * unit), ImVec2(gateX, m0.y + 12.0f * unit), RemixUi::kCream, 2.0f * unit);
+
+    const int held = RemixOcarinaMic_GetNote();
+    const int heard = RemixOcarinaMic_GetHeardNote();
+    for (int i = 0; i < 5; i++) {
+        const ImVec2 at(a.x + (282.0f + i * 45.0f) * unit, a.y + 31.0f * unit);
+        if (i == held) {
+            dl->AddCircleFilled(at, 22.0f * unit, IM_COL32(255, 200, 60, 190), 24);
+        } else if (i == heard) {
+            dl->AddCircle(at, 20.0f * unit, RemixUi::kCream, 24, 2.0f * unit);
+        }
+        DrawNoteGlyph(dl, at, (i == held ? 17.0f : 14.0f) * unit, i);
+    }
 }
 
 // Songbook input: Z opens and closes it, left and right (stick or D-pad) move through the songs
@@ -516,22 +561,31 @@ void UpdateSongbookInput() {
         ImGui::GetFrameCount() - sDemoStartFrame > 20) {
         sDemoPlaying = false;
     }
+    // Up and down walk the list, left and right jump between melodies and warp songs
     const bool left = (in.cur.button & BTN_DLEFT) != 0;
     const bool right = (in.cur.button & BTN_DRIGHT) != 0;
-    const int stick = in.cur.stick_x > 40 ? 1 : (in.cur.stick_x < -40 ? -1 : 0);
+    const bool up = (in.cur.button & BTN_DUP) != 0;
+    const bool down = (in.cur.button & BTN_DDOWN) != 0;
+    int stick = 0; // 1 left, 2 right, 3 up, 4 down
+    if (std::abs(in.cur.stick_y) > 40 && std::abs(in.cur.stick_y) >= std::abs(in.cur.stick_x)) {
+        stick = in.cur.stick_y > 0 ? 3 : 4;
+    } else if (std::abs(in.cur.stick_x) > 40) {
+        stick = in.cur.stick_x > 0 ? 2 : 1;
+    }
+    const int pushed = stick != sPrevStickDir ? stick : 0;
     int move = 0;
-    if (stick != 0 && stick != sPrevStickDir) {
-        move = stick;
-    }
-    if (left && !sPrevLeft) {
+    if ((up && !sPrevUp) || pushed == 3) {
         move = -1;
-    }
-    if (right && !sPrevRight) {
+    } else if ((down && !sPrevDown) || pushed == 4) {
         move = 1;
+    } else if ((left && !sPrevLeft) || (right && !sPrevRight) || pushed == 1 || pushed == 2) {
+        move = kGroupSize;
     }
     sPrevStickDir = stick;
     sPrevLeft = left;
     sPrevRight = right;
+    sPrevUp = up;
+    sPrevDown = down;
     if (move != 0) {
         sSelected = (sSelected + move + kSongCount) % kSongCount;
         StopDemo();
@@ -563,7 +617,7 @@ void RemixOcarinaHud_Draw() {
     if (sSongbookOpen) {
         DrawSongbook(dl, vp->Pos, vp->Size, unit);
     }
-    if (CVarGetInteger(CVAR_SETTING("RemixOcarinaMic.Enabled"), 0)) {
+    if (!sSongbookOpen && CVarGetInteger(CVAR_SETTING("RemixOcarinaMic.Enabled"), 0)) {
         DrawMicStatus(dl, vp->Pos, vp->Size, unit);
     }
     DrawHints(dl, vp->Pos, vp->Size, unit, sSongbookOpen);
