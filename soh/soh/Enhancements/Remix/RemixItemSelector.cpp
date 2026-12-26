@@ -1,11 +1,11 @@
 #include "RemixItemSelector.h"
+#include "RemixUi.h"
 
 #include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
 
-#include <fast/Fast3dGui.h>
 #include <ship/Context.h>
 #include <ship/controller/controldeck/ControlDeck.h>
 #include <imgui.h>
@@ -13,7 +13,7 @@
 
 #include "soh/cvar_prefixes.h"
 #include "soh/util.h"
-#include "soh/SohGui/ImGuiUtils.h"
+#include "soh/OTRGlobals.h"
 
 extern "C" {
 #include "z64.h"
@@ -34,7 +34,10 @@ struct WheelItem {
     int item;
 };
 
+enum Page { PAGE_ITEMS, PAGE_MASKS, PAGE_COUNT };
+
 bool sOpen = false;
+int sPage = PAGE_ITEMS;
 int sSelected = 0;
 std::vector<WheelItem> sItems;
 
@@ -46,6 +49,7 @@ constexpr int kDpadLeft = 6;
 constexpr int kDpadRight = 7;
 
 int sStickHold = 0; // frames the stick has been held to one side, for the repeat
+bool sStickUpDown = false;
 
 bool Enabled() {
     return CVarGetInteger(CVAR_ENHANCEMENT("RemixItemSelector"), 1) != 0;
@@ -53,6 +57,28 @@ bool Enabled() {
 
 bool IsMask(int item) {
     return item >= ITEM_MASK_KEATON && item <= ITEM_MASK_TRUTH;
+}
+
+// The arrows are used through the bow, so the button holds "bow + arrow"; this gives back the arrow of the inventory
+int PlainItem(int item) {
+    switch (item) {
+        case ITEM_BOW_ARROW_FIRE:
+            return ITEM_ARROW_FIRE;
+        case ITEM_BOW_ARROW_ICE:
+            return ITEM_ARROW_ICE;
+        case ITEM_BOW_ARROW_LIGHT:
+            return ITEM_ARROW_LIGHT;
+        default:
+            return item;
+    }
+}
+
+int BoxItem() {
+    return PlainItem(gSaveContext.equips.buttonItems[kItemButton]);
+}
+
+bool SortByName() {
+    return CVarGetInteger(CVAR_ENHANCEMENT("RemixItemSelectorSort"), 0) != 0;
 }
 
 // What the selector can offer: every item in the inventory that the current age can use
@@ -63,7 +89,7 @@ void BuildItems() {
         if (item == ITEM_NONE || item == ITEM_SOLD_OUT) {
             continue;
         }
-        // The ocarina and the masks live on the D-pad
+        // The ocarina lives on the D-pad and the masks have their own page
         if (slot == SLOT_OCARINA || (slot == SLOT_TRADE_CHILD && IsMask(item))) {
             continue;
         }
@@ -71,6 +97,45 @@ void BuildItems() {
             continue;
         }
         sItems.push_back({ slot, item });
+    }
+}
+
+// The masks are for child Link. Once the Happy Mask Shop is paid off he can pick any of them, before that only the one
+// he is carrying.
+void BuildMasks() {
+    sItems.clear();
+    if (!LINK_IS_CHILD) {
+        return;
+    }
+    const int carried = gSaveContext.inventory.items[SLOT_TRADE_CHILD];
+    if (!IS_RANDO && Flags_GetEventChkInf(EVENTCHKINF_PAID_BACK_BUNNY_HOOD_FEE)) {
+        for (int mask = ITEM_MASK_KEATON; mask <= ITEM_MASK_TRUTH; mask++) {
+            sItems.push_back({ SLOT_TRADE_CHILD, mask });
+        }
+    } else if (IsMask(carried)) {
+        sItems.push_back({ SLOT_TRADE_CHILD, carried });
+    }
+}
+
+// Fills the current page and puts the cursor on what Link has in hand
+void OpenPage(int page) {
+    sPage = page;
+    if (page == PAGE_ITEMS) {
+        BuildItems();
+        if (SortByName()) {
+            std::stable_sort(sItems.begin(), sItems.end(), [](const WheelItem& a, const WheelItem& b) {
+                return SohUtils::GetItemName(a.item) < SohUtils::GetItemName(b.item);
+            });
+        }
+    } else {
+        BuildMasks();
+    }
+    sSelected = 0;
+    const int held = page == PAGE_ITEMS ? BoxItem() : gSaveContext.inventory.items[SLOT_TRADE_CHILD];
+    for (size_t i = 0; i < sItems.size(); i++) {
+        if (sItems[i].item == held) {
+            sSelected = static_cast<int>(i);
+        }
     }
 }
 
@@ -122,6 +187,12 @@ void SetupButtons(PlayState* play) {
 
 // Puts an inventory item in the box
 void PutInBox(PlayState* play, int item, int slot) {
+    if (item == ITEM_ARROW_FIRE || item == ITEM_ARROW_ICE || item == ITEM_ARROW_LIGHT) {
+        item = item == ITEM_ARROW_FIRE   ? ITEM_BOW_ARROW_FIRE
+               : item == ITEM_ARROW_ICE ? ITEM_BOW_ARROW_ICE
+                                        : ITEM_BOW_ARROW_LIGHT;
+        slot = SLOT_BOW;
+    }
     SetButton(play, kItemButton, item, slot);
     Audio_PlaySfxGeneral(NA_SE_SY_DECIDE, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
                          &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
@@ -156,7 +227,8 @@ void FilterInput(PlayState* play, Input* in) {
     in->press.button &= ~gone;
     in->rel.button &= ~gone;
 
-    if (play->pauseCtx.state != 0 || play->msgCtx.msgMode != 0 || play->csCtx.state != CS_STATE_IDLE) {
+    // While the selector is open the D-pad moves its cursor
+    if (sOpen || play->pauseCtx.state != 0 || play->msgCtx.msgMode != 0 || play->csCtx.state != CS_STATE_IDLE) {
         return;
     }
     // Talking to Navi is what the game does with C-Up
@@ -200,6 +272,48 @@ extern "C" int RemixItemSelector_IsOpen(void) {
     return sOpen ? 1 : 0;
 }
 
+namespace {
+
+void Sfx(u16 id) {
+    Audio_PlaySfxGeneral(id, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
+                         &gSfxDefaultReverb);
+}
+
+// One step per push of a stick or the D-pad, then it repeats while held. Writes -1, 0 or 1 to each axis.
+void ReadDirection(Input* in, int& dx, int& dy) {
+    const int sx = std::abs(in->cur.stick_x) > std::abs(in->cur.right_stick_x) ? in->cur.stick_x : in->cur.right_stick_x;
+    const int sy = std::abs(in->cur.stick_y) > std::abs(in->cur.right_stick_y) ? in->cur.stick_y : in->cur.right_stick_y;
+    int x = std::abs(sx) > 40 && std::abs(sx) >= std::abs(sy) ? (sx > 0 ? 1 : -1) : 0;
+    int y = std::abs(sy) > 40 && std::abs(sy) > std::abs(sx) ? (sy > 0 ? 1 : -1) : 0;
+    if (CHECK_BTN_ALL(in->cur.button, BTN_DLEFT)) {
+        x = -1;
+    } else if (CHECK_BTN_ALL(in->cur.button, BTN_DRIGHT)) {
+        x = 1;
+    } else if (CHECK_BTN_ALL(in->cur.button, BTN_DUP)) {
+        y = 1;
+    } else if (CHECK_BTN_ALL(in->cur.button, BTN_DDOWN)) {
+        y = -1;
+    }
+
+    dx = dy = 0;
+    if (x == 0 && y == 0) {
+        sStickHold = 0;
+        return;
+    }
+    const bool upDown = y != 0;
+    if (upDown != sStickUpDown) {
+        sStickUpDown = upDown;
+        sStickHold = 0;
+    }
+    if (sStickHold == 0 || (!upDown && sStickHold > 14 && sStickHold % 5 == 0)) {
+        dx = x;
+        dy = y;
+    }
+    sStickHold++;
+}
+
+} // namespace
+
 extern "C" int RemixItemSelector_Update(PlayState* play) {
     if (!Enabled()) {
         if (sOpen) {
@@ -209,6 +323,8 @@ extern "C" int RemixItemSelector_Update(PlayState* play) {
         return 0;
     }
     Input* in = &play->state.input[0];
+    // The selector reads the D-pad as it was before FilterInput turns it into the game's actions
+    Input raw = *in;
 
     if (play->csCtx.state == CS_STATE_IDLE && gSaveContext.gameMode == 0) {
         SetupButtons(play);
@@ -217,47 +333,52 @@ extern "C" int RemixItemSelector_Update(PlayState* play) {
 
     if (!sOpen) {
         if (CHECK_BTN_ALL(in->press.button, BTN_L) && CanOpen(play)) {
-            BuildItems();
+            OpenPage(PAGE_ITEMS);
+            if (sItems.empty()) {
+                OpenPage(PAGE_MASKS);
+            }
             if (!sItems.empty()) {
                 sOpen = true;
-                sStickHold = 0;
-                sSelected = 0;
-                // Start on the item that is on the item button now
-                for (size_t i = 0; i < sItems.size(); i++) {
-                    if (sItems[i].item == gSaveContext.equips.buttonItems[kItemButton]) {
-                        sSelected = static_cast<int>(i);
-                    }
-                }
+                sStickHold = 1; // a stick that is already tilted does not move the cursor
+                sStickUpDown = false;
                 SetMusicLow(true);
-                Audio_PlaySfxGeneral(NA_SE_SY_CAMERA_ZOOM_UP, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                     &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+                Sfx(NA_SE_SY_CAMERA_ZOOM_UP);
             }
         }
         return sOpen ? 1 : 0;
     }
 
-    // Left and right with either stick, one step per push and then it repeats while held
-    const int sx = std::abs(in->cur.stick_x) > std::abs(in->cur.right_stick_x) ? in->cur.stick_x : in->cur.right_stick_x;
+    int dx, dy;
+    ReadDirection(&raw, dx, dy);
     const int n = static_cast<int>(sItems.size());
-    int step = 0;
-    if (std::abs(sx) > 40) {
-        if (sStickHold == 0 || (sStickHold > 14 && sStickHold % 5 == 0)) {
-            step = sx > 0 ? 1 : -1;
-        }
-        sStickHold++;
-    } else {
-        sStickHold = 0;
+    if (dy != 0) {
+        OpenPage((sPage + 1) % PAGE_COUNT);
+        Sfx(NA_SE_SY_CURSOR);
+        return 1;
     }
-    if (step != 0) {
-        sSelected = (sSelected + step + n) % n;
-        Audio_PlaySfxGeneral(NA_SE_SY_CURSOR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                             &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+    if (dx != 0 && n > 1) {
+        sSelected = (sSelected + dx + n) % n;
+        Sfx(NA_SE_SY_CURSOR);
+    }
+    if (CHECK_BTN_ANY(in->press.button, BTN_CUSTOM_REMIX_Y) && sPage == PAGE_ITEMS) {
+        CVarSetInteger(CVAR_ENHANCEMENT("RemixItemSelectorSort"), SortByName() ? 0 : 1);
+        CVarSave();
+        OpenPage(PAGE_ITEMS);
+        Sfx(NA_SE_SY_DECIDE);
+        return 1;
     }
 
     bool close = false;
-    if (CHECK_BTN_ALL(in->press.button, BTN_A)) {
-        const WheelItem& chosen = sItems[std::clamp(sSelected, 0, n - 1)];
-        PutInBox(play, chosen.item, chosen.slot);
+    if (CHECK_BTN_ALL(in->press.button, BTN_A) && n > 0) {
+        const WheelItem chosen = sItems[std::clamp(sSelected, 0, n - 1)];
+        if (sPage == PAGE_MASKS) {
+            // The mask goes on the D-pad (Up), which SetupButtons keeps in step with the trade slot
+            gSaveContext.inventory.items[SLOT_TRADE_CHILD] = static_cast<u8>(chosen.item);
+            SetupButtons(play);
+            Sfx(NA_SE_SY_DECIDE);
+        } else {
+            PutInBox(play, chosen.item, chosen.slot);
+        }
         close = true;
     } else if (CHECK_BTN_ALL(in->press.button, BTN_L) || CHECK_BTN_ALL(in->press.button, BTN_B) ||
                CHECK_BTN_ALL(in->press.button, BTN_START)) {
@@ -266,42 +387,85 @@ extern "C" int RemixItemSelector_Update(PlayState* play) {
     if (close) {
         sOpen = false;
         SetMusicLow(false);
-        Audio_PlaySfxGeneral(NA_SE_SY_CAMERA_ZOOM_DOWN, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                             &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+        Sfx(NA_SE_SY_CAMERA_ZOOM_DOWN);
     }
     return sOpen ? 1 : 0;
 }
 
 namespace {
 
-ImTextureID IconFor(int item) {
-    auto gui = std::dynamic_pointer_cast<Fast::Fast3dGui>(Ship::Context::GetRawInstance()->GetWindow()->GetGui());
-    if (gui == nullptr) {
-        return nullptr;
-    }
-    auto it = itemMapping.find(static_cast<uint32_t>(item));
-    if (it == itemMapping.end()) {
-        return nullptr;
-    }
-    return gui->GetTextureByName(it->second.name);
+bool HasAmmo(int item) {
+    return item == ITEM_STICK || item == ITEM_NUT || item == ITEM_BOMB || item == ITEM_BOW || item == ITEM_SLINGSHOT ||
+           item == ITEM_BOMBCHU || item == ITEM_BEAN;
 }
 
-void DrawIcon(ImDrawList* dl, ImVec2 c, float r, int item) {
-    ImTextureID tex = IconFor(item);
-    if (tex != nullptr) {
-        dl->AddImage(tex, ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r));
+// A square slot with the item inside and, for items that run out, how many are left
+void DrawSlot(ImDrawList* dl, ImVec2 c, float size, int item, bool selected, int alpha, bool usable = true) {
+    const float h = size * 0.5f;
+    const float unit = size / 106.0f;
+    const ImVec2 a(c.x - h, c.y - h);
+    const ImVec2 b(c.x + h, c.y + h);
+    const float fade = alpha / 255.0f;
+    auto col = [fade](int r, int g, int bl, int al) { return IM_COL32(r, g, bl, static_cast<int>(al * fade)); };
+
+    if (selected) {
+        dl->AddRectFilled(ImVec2(a.x - 6 * unit, a.y - 6 * unit), ImVec2(b.x + 6 * unit, b.y + 6 * unit),
+                          col(255, 255, 255, 60), 6 * unit);
+        dl->AddRectFilledMultiColor(a, b, col(214, 170, 82, 255), col(196, 148, 62, 255), col(140, 96, 36, 255),
+                                    col(166, 118, 44, 255));
+        dl->AddRect(a, b, col(255, 250, 235, 255), 3 * unit, 0, 4 * unit);
     } else {
-        dl->AddCircleFilled(c, r * 0.8f, IM_COL32(200, 200, 200, 200), 20);
+        dl->AddRectFilled(a, b, col(18, 14, 10, 205), 3 * unit);
+        dl->AddRect(a, b, col(92, 76, 50, 230), 3 * unit, 0, 2 * unit);
+        // The little corner marks of the frames
+        const float in = 6 * unit;
+        const float len = 11 * unit;
+        const ImU32 mark = col(150, 124, 76, 230);
+        const float xs[2] = { a.x + in, b.x - in };
+        const float ys[2] = { a.y + in, b.y - in };
+        for (int ix = 0; ix < 2; ix++) {
+            for (int iy = 0; iy < 2; iy++) {
+                dl->AddLine(ImVec2(xs[ix], ys[iy]), ImVec2(xs[ix] + (ix ? -len : len), ys[iy]), mark, 1.5f * unit);
+                dl->AddLine(ImVec2(xs[ix], ys[iy]), ImVec2(xs[ix], ys[iy] + (iy ? -len : len)), mark, 1.5f * unit);
+            }
+        }
+    }
+    if (item == ITEM_NONE) {
+        return;
+    }
+    ImTextureID tex = RemixUi::ItemIcon(PlainItem(item));
+    const float pad = 9 * unit;
+    if (tex != nullptr) {
+        dl->AddImage(tex, ImVec2(a.x + pad, a.y + pad), ImVec2(b.x - pad, b.y - pad), ImVec2(0, 0), ImVec2(1, 1),
+                     usable ? col(255, 255, 255, 255) : col(120, 120, 120, 255));
+    }
+    const int counted = item >= ITEM_BOW_ARROW_FIRE && item <= ITEM_BOW_ARROW_LIGHT ? ITEM_BOW : item;
+    if (HasAmmo(counted)) {
+        const std::string ammo = std::to_string(gSaveContext.inventory.ammo[gItemSlots[counted]]);
+        const float ts = 21 * unit;
+        RemixUi::Text(dl, ts, ImVec2(b.x - 8 * unit - RemixUi::TextWidth(ts, ammo.c_str()), b.y - ts - 6 * unit),
+                      col(255, 255, 255, 255), ammo);
     }
 }
 
-void Shadowed(ImDrawList* dl, float size, ImVec2 pos, ImU32 color, const char* text) {
-    dl->AddText(ImGui::GetFont(), size, ImVec2(pos.x + 1.5f, pos.y + 1.5f), IM_COL32(0, 0, 0, 220), text);
-    dl->AddText(ImGui::GetFont(), size, pos, color, text);
+// A round button glyph, as in the remake's hints
+void DrawButtonGlyph(ImDrawList* dl, ImVec2 c, float r, const char* letter) {
+    dl->AddCircleFilled(c, r, IM_COL32(240, 240, 240, 255), 24);
+    const float ts = r * 1.45f;
+    dl->AddText(ImGui::GetFont(), ts, ImVec2(c.x - RemixUi::TextWidth(ts, letter) * 0.5f, c.y - ts * 0.5f),
+                IM_COL32(20, 20, 20, 255), letter);
 }
 
-float TextW(float size, const char* t) {
-    return ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, t).x;
+// dir: 0 left, 1 right, 2 up, 3 down
+void DrawArrow(ImDrawList* dl, ImVec2 c, float r, int dir) {
+    const float d = (dir == 0 || dir == 2) ? -1.0f : 1.0f;
+    if (dir < 2) {
+        dl->AddTriangleFilled(ImVec2(c.x + d * r, c.y), ImVec2(c.x - d * r * 0.6f, c.y - r),
+                              ImVec2(c.x - d * r * 0.6f, c.y + r), IM_COL32(255, 255, 255, 255));
+    } else {
+        dl->AddTriangleFilled(ImVec2(c.x, c.y + d * r), ImVec2(c.x - r, c.y - d * r * 0.3f),
+                              ImVec2(c.x + r, c.y - d * r * 0.3f), IM_COL32(255, 255, 255, 255));
+    }
 }
 
 } // namespace
@@ -356,80 +520,110 @@ static void DrawItemBox() {
     const ImVec2 max(min.x + size, min.y + size);
     const int a = static_cast<int>(255 * hud);
 
-    dl->AddRectFilled(min, max, IM_COL32(10, 14, 20, static_cast<int>(185 * hud)), 10.0f * unit);
-    dl->AddRect(min, max, IM_COL32(235, 225, 190, static_cast<int>(240 * hud)), 10.0f * unit, 0, 3.0f * unit);
-    if (item != ITEM_NONE) {
-        ImTextureID tex = IconFor(item);
-        const float pad = 10.0f * unit;
-        if (tex != nullptr) {
-            dl->AddImage(tex, ImVec2(min.x + pad, min.y + pad), ImVec2(max.x - pad, max.y - pad), ImVec2(0, 0),
-                         ImVec2(1, 1), usable ? IM_COL32(255, 255, 255, a) : IM_COL32(120, 120, 120, a));
-        }
-        // How many are left, for items that run out
-        const int ammoSlot = gItemSlots[item < ITEM_BOTTLE ? item : 0];
-        if (item == ITEM_STICK || item == ITEM_NUT || item == ITEM_BOMB || item == ITEM_BOW ||
-            item == ITEM_SLINGSHOT || item == ITEM_BOMBCHU || item == ITEM_BEAN) {
-            const std::string ammo = std::to_string(gSaveContext.inventory.ammo[ammoSlot]);
-            Shadowed(dl, 18.0f * unit, ImVec2(min.x + 7.0f * unit, max.y - 24.0f * unit), IM_COL32(255, 255, 255, a),
-                     ammo.c_str());
-        }
-    }
+    DrawSlot(dl, ImVec2(min.x + size * 0.5f, min.y + size * 0.5f), size, item, false, a, usable);
     const float ts = 17.0f * unit;
     const std::string label = "Use: " + UseButtonName();
-    Shadowed(dl, ts, ImVec2(min.x + (size - TextW(ts, label.c_str())) * 0.5f, max.y + 5.0f * unit),
-             IM_COL32(255, 255, 255, a), label.c_str());
+    RemixUi::Text(dl, ts,
+                  ImVec2(min.x + (size - RemixUi::TextWidth(ts, label.c_str())) * 0.5f, max.y + 5.0f * unit),
+                  IM_COL32(255, 255, 255, a), label);
 }
 
 void RemixItemSelector_Draw() {
     DrawItemBox();
-    if (!sOpen || sItems.empty()) {
+    if (!sOpen) {
         return;
     }
     ImGuiViewport* vp = ImGui::GetMainViewport();
     ImDrawList* dl = ImGui::GetBackgroundDrawList(vp);
     const float unit = vp->Size.y / 720.0f;
     const float cx = vp->Pos.x + vp->Size.x * 0.5f;
-    const float cy = vp->Pos.y + vp->Size.y * 0.72f;
+    const auto y = [&](float fraction) { return vp->Pos.y + vp->Size.y * fraction; };
+    const ImU32 white = IM_COL32(255, 255, 255, 255);
 
-    // A soft band behind the row, the game stays in view
-    dl->AddRectFilledMultiColor(ImVec2(vp->Pos.x, cy - 120.0f * unit), ImVec2(vp->Pos.x + vp->Size.x, cy + 120.0f * unit),
-                                IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 150),
-                                IM_COL32(0, 0, 0, 150));
-    dl->AddRectFilled(ImVec2(vp->Pos.x, cy + 120.0f * unit), ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y),
-                      IM_COL32(0, 0, 0, 150));
+    // The game stays behind, dimmed
+    dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), IM_COL32(8, 4, 8, 165));
 
-    const int n = static_cast<int>(sItems.size());
-    const float gap = 74.0f * unit;
-    const int visible = std::min(n, 9);
-    for (int k = -(visible / 2); k <= visible / 2; k++) {
-        const int i = ((sSelected + k) % n + n) % n;
-        if (n < 9 && (sSelected + k < 0 || sSelected + k >= n)) {
-            continue; // short lists do not wrap around
-        }
-        const bool sel = (k == 0);
-        const float fade = 1.0f - std::min(1.0f, std::abs(static_cast<float>(k)) / (visible / 2 + 1));
-        ImVec2 p(cx + k * gap, cy);
-        const float r = (sel ? 36.0f : 25.0f) * unit;
-        dl->AddCircleFilled(p, r + 7.0f * unit, sel ? IM_COL32(255, 255, 255, 80) : IM_COL32(0, 0, 0, 120), 32);
-        DrawIcon(dl, p, r, sItems[i].item);
-        if (sel) {
-            dl->AddCircle(p, r + 9.0f * unit, IM_COL32(255, 255, 255, 255), 32, 3.0f);
+    // Title, one dot per page and the sort hint
+    dl->AddRectFilled(ImVec2(cx - 90 * unit, y(0.185f)), ImVec2(cx + 90 * unit, y(0.248f)), IM_COL32(0, 0, 0, 110),
+                      4 * unit);
+    RemixUi::TextCentered(dl, 23 * unit, ImVec2(cx, y(0.208f)), white, sPage == PAGE_ITEMS ? "Items" : "Masks");
+    for (int page = 0; page < PAGE_COUNT; page++) {
+        const ImVec2 dot(cx + (page == 0 ? -8 : 8) * unit, y(0.234f));
+        if (page == sPage) {
+            dl->AddCircleFilled(dot, 4 * unit, white, 12);
         } else {
-            dl->AddCircleFilled(p, r + 7.0f * unit, IM_COL32(0, 0, 0, static_cast<int>(120 * (1.0f - fade))), 32);
+            dl->AddCircle(dot, 4 * unit, white, 12, 1.5f * unit);
         }
     }
-
-    // Name of the chosen item
-    const WheelItem& cur = sItems[std::clamp(sSelected, 0, n - 1)];
-    const std::string& name = SohUtils::GetItemName(cur.item);
-    {
-        const float size = 28.0f * unit;
-        Shadowed(dl, size, ImVec2(cx - TextW(size, name.c_str()) * 0.5f, cy - 100.0f * unit),
-                 IM_COL32(255, 255, 255, 255), name.c_str());
+    if (sPage == PAGE_ITEMS) {
+        const char* sort = SortByName() ? "Sort: A-Z" : "Sort";
+        const float ts = 20 * unit;
+        const float w = RemixUi::TextWidth(ts, sort) + 30 * unit;
+        RemixUi::Text(dl, ts, ImVec2(cx - w * 0.5f, y(0.277f) - ts * 0.5f), white, sort);
+        DrawButtonGlyph(dl, ImVec2(cx + w * 0.5f - 10 * unit, y(0.277f)), 10 * unit, "Y");
     }
 
-    const float size = 19.0f * unit;
-    const char* hint = "Stick: choose     A: put it in the item box     L / B: close";
-    Shadowed(dl, size, ImVec2(cx - TextW(size, hint) * 0.5f, vp->Pos.y + vp->Size.y - 46.0f * unit),
-             IM_COL32(255, 255, 255, 255), hint);
+    // The row of slots, the chosen one in the middle
+    const int n = static_cast<int>(sItems.size());
+    const float rowY = y(0.465f);
+    const float gap = 150 * unit;
+    if (n == 0) {
+        RemixUi::TextCentered(dl, 24 * unit, ImVec2(cx, rowY), white,
+                              sPage == PAGE_MASKS ? "You have no masks" : "You have no items");
+    } else {
+        const int half = static_cast<int>(vp->Size.x * 0.5f / gap) + 1;
+        const bool wraps = n > 2 * half;
+        for (int k = -half; k <= half; k++) {
+            int i = sSelected + k;
+            if (wraps) {
+                i = (i % n + n) % n;
+            } else if (i < 0 || i >= n) {
+                continue;
+            }
+            const bool sel = k == 0;
+            const float edge = std::abs(k * gap) / (vp->Size.x * 0.5f);
+            const int alpha = static_cast<int>(255 * std::clamp(1.6f - edge * 1.2f, 0.25f, 1.0f));
+            DrawSlot(dl, ImVec2(cx + k * gap, rowY), (sel ? 108 : 96) * unit, sItems[i].item, sel, alpha);
+        }
+        DrawArrow(dl, ImVec2(cx - 74 * unit, rowY), 13 * unit, 0);
+        DrawArrow(dl, ImVec2(cx + 74 * unit, rowY), 13 * unit, 1);
+
+        // Name of the chosen item and where the cursor is in the row
+        RemixUi::TextCentered(dl, 30 * unit, ImVec2(cx, y(0.674f)), white,
+                              SohUtils::GetItemName(sItems[std::clamp(sSelected, 0, n - 1)].item));
+        const float barW = 110 * unit;
+        const float thumb = std::max(barW / n, 10 * unit);
+        const float at = n > 1 ? static_cast<float>(sSelected) / (n - 1) : 0.0f;
+        dl->AddRectFilled(ImVec2(cx - barW * 0.5f, y(0.726f)), ImVec2(cx + barW * 0.5f, y(0.726f) + 4 * unit),
+                          IM_COL32(0, 0, 0, 200), 2 * unit);
+        const float tx = cx - barW * 0.5f + (barW - thumb) * at;
+        dl->AddRectFilled(ImVec2(tx, y(0.726f) - 1 * unit), ImVec2(tx + thumb, y(0.726f) + 5 * unit), white, 2 * unit);
+
+        const float ts = 20 * unit;
+        const float w = RemixUi::TextWidth(ts, "Select");
+        RemixUi::Text(dl, ts, ImVec2(cx - w * 0.5f - 26 * unit, y(0.776f) - ts * 0.5f), white, "Select");
+        const ImVec2 stick(cx + w * 0.5f + 6 * unit, y(0.776f));
+        DrawArrow(dl, ImVec2(stick.x - 16 * unit, stick.y), 5 * unit, 0);
+        DrawButtonGlyph(dl, stick, 10 * unit, "L");
+        DrawArrow(dl, ImVec2(stick.x + 16 * unit, stick.y), 5 * unit, 1);
+    }
+
+    // Bottom corners: the other page, choose and back
+    const float ts = 20 * unit;
+    const float bottom = y(0.95f);
+    const float left = vp->Pos.x + 45 * unit;
+    DrawArrow(dl, ImVec2(left, bottom - 7 * unit), 7 * unit, 2);
+    DrawArrow(dl, ImVec2(left, bottom + 7 * unit), 7 * unit, 3);
+    RemixUi::Text(dl, ts, ImVec2(left + 17 * unit, bottom - ts * 0.5f), white,
+                  sPage == PAGE_ITEMS ? "Masks" : "Items");
+
+    float right = vp->Pos.x + vp->Size.x - 45 * unit;
+    const auto hint = [&](const char* label, const char* letter) {
+        DrawButtonGlyph(dl, ImVec2(right, bottom), 11 * unit, letter);
+        right -= 20 * unit + RemixUi::TextWidth(ts, label);
+        RemixUi::Text(dl, ts, ImVec2(right, bottom - ts * 0.5f), white, label);
+        right -= 32 * unit;
+    };
+    hint("Back", "B");
+    hint(sPage == PAGE_ITEMS ? "Put in box" : "Choose", "A");
 }
