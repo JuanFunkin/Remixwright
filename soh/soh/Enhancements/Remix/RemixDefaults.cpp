@@ -1,7 +1,11 @@
 #include <libultraship/bridge/consolevariablebridge.h>
+#include <libultraship/controller/controldeck/ControlDeck.h>
+#include <ship/Context.h>
 
 #include "soh/ShipInit.hpp"
 #include "soh/cvar_prefixes.h"
+#include "soh/Enhancements/game-interactor/GameInteractor.h"
+#include "soh/OTRGlobals.h"
 
 // Remix of Harkinian: settings that start different from Ship of Harkinian, to match the remake.
 //
@@ -90,3 +94,39 @@ static void ApplyRemixDefaults() {
 }
 
 static RegisterShipInitFunc initFunc(ApplyRemixDefaults);
+
+// Controller settings saved before the Jump button existed have nothing bound to it (SoH only writes the default
+// bindings for a brand new controller), so bind the Remix buttons once. This has to wait for the control deck to
+// load its config, so it runs on the first game frame instead of at start up.
+static void BindRemixButtons() {
+    const char* flag = CVAR_GENERAL("RemixButtonsBound");
+    if (CVarGetInteger(flag, 0)) {
+        return;
+    }
+
+    auto controller = Ship::Context::GetRawInstance()->GetControlDeck()->GetControllerByPort(0);
+    if (controller == nullptr) {
+        return;
+    }
+
+    for (CONTROLLERBUTTONS_T bitmask : { BTN_CUSTOM_REMIX_X, BTN_CUSTOM_REMIX_Y }) {
+        auto button = controller->GetButton(bitmask);
+        if (button == nullptr) {
+            continue;
+        }
+        for (auto device : { Ship::PhysicalDeviceType::Keyboard, Ship::PhysicalDeviceType::SDLGamepad }) {
+            if (!button->HasMappingsForPhysicalDeviceType(device)) {
+                button->AddDefaultMappings(device);
+            }
+        }
+    }
+
+    CVarSetInteger(flag, 1);
+    CVarSave();
+}
+
+static void RegisterRemixButtonBindings() {
+    COND_HOOK(OnGameFrameUpdate, true, BindRemixButtons);
+}
+
+static RegisterShipInitFunc bindingsInitFunc(RegisterRemixButtonBindings);
