@@ -43,14 +43,24 @@ ImTextureID QuestIcon(int questItem) {
     return it == questMapping.end() ? nullptr : Named(it->second.name);
 }
 
+static ImFont* sFont = nullptr;
+
+void SetFont(ImFont* font) {
+    sFont = font;
+}
+
+ImFont* Font() {
+    return sFont != nullptr ? sFont : ImGui::GetFont();
+}
+
 float TextWidth(float size, const char* text) {
-    return ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, text).x;
+    return Font()->CalcTextSizeA(size, FLT_MAX, 0.0f, text).x;
 }
 
 void Text(ImDrawList* dl, float size, ImVec2 pos, ImU32 color, const std::string& text) {
     const ImU32 shadow = IM_COL32(0, 0, 0, (color >> IM_COL32_A_SHIFT) * 3 / 4);
-    dl->AddText(ImGui::GetFont(), size, ImVec2(pos.x + size * 0.07f, pos.y + size * 0.07f), shadow, text.c_str());
-    dl->AddText(ImGui::GetFont(), size, pos, color, text.c_str());
+    dl->AddText(Font(), size, ImVec2(pos.x + size * 0.07f, pos.y + size * 0.07f), shadow, text.c_str());
+    dl->AddText(Font(), size, pos, color, text.c_str());
 }
 
 void TextCentered(ImDrawList* dl, float size, ImVec2 center, ImU32 color, const std::string& text) {

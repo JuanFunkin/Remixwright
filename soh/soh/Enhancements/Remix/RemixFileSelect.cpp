@@ -607,7 +607,7 @@ void DrawSaveCard(ImDrawList* dl, ImVec2 a, ImVec2 b, float unit, const Entry& e
     RemixUi::Text(dl, unit * 29.0f, ImVec2(x, a.y + unit * 40.0f), e.compatible ? RemixUi::kCream : RemixUi::kDim,
                   title);
     const std::string player = DecodeName(meta);
-    dl->AddText(ImGui::GetFont(), unit * 17.0f,
+    dl->AddText(RemixUi::Font(), unit * 17.0f,
                 ImVec2(x + RemixUi::TextWidth(unit * 29.0f, title.c_str()) + unit * 14.0f, a.y + unit * 50.0f),
                 RemixUi::kDim, player.c_str());
     dl->AddLine(ImVec2(x, a.y + unit * 76.0f), ImVec2(hexX - h * 0.6f, a.y + unit * 76.0f),
@@ -1135,7 +1135,7 @@ void RemixFileSelect_Draw() {
                      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoInputs);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    ImFont* font = ImGui::GetFont();
+    ImFont* font = RemixUi::Font();
     const float unit = vp->Size.y / 720.0f; // everything is laid out for 720p and scaled from there
     const ImVec2 mouse = ImGui::GetIO().MousePos;
     const bool clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);

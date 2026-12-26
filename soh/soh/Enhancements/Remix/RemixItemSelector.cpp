@@ -457,7 +457,7 @@ void DrawSlot(ImDrawList* dl, ImVec2 c, float size, int item, bool selected, int
 void DrawButtonGlyph(ImDrawList* dl, ImVec2 c, float r, const char* letter) {
     dl->AddCircleFilled(c, r, IM_COL32(240, 240, 240, 255), 24);
     const float ts = r * 1.45f;
-    dl->AddText(ImGui::GetFont(), ts, ImVec2(c.x - RemixUi::TextWidth(ts, letter) * 0.5f, c.y - ts * 0.5f),
+    dl->AddText(RemixUi::Font(), ts, ImVec2(c.x - RemixUi::TextWidth(ts, letter) * 0.5f, c.y - ts * 0.5f),
                 IM_COL32(20, 20, 20, 255), letter);
 }
 

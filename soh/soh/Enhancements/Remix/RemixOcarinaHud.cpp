@@ -173,7 +173,7 @@ void DrawNoteGlyph(ImDrawList* dl, ImVec2 c, float r, int button) {
             } else {
                 dl->AddCircleFilled(c, r, ImGui::ColorConvertFloat4ToU32(tints[button]), 24);
             }
-            ImFont* font = ImGui::GetFont();
+            ImFont* font = RemixUi::Font();
             const float size = r * 1.25f;
             const ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0.0f, letters[button]);
             dl->AddText(font, size, ImVec2(c.x - ts.x * 0.5f + 1.0f, c.y - ts.y * 0.5f + 1.0f), IM_COL32(0, 0, 0, 160),
@@ -186,7 +186,7 @@ void DrawNoteGlyph(ImDrawList* dl, ImVec2 c, float r, int button) {
     if (button == 0) {
         dl->AddCircleFilled(c, r, IM_COL32(70, 150, 255, 255), 24);
         dl->AddCircle(c, r, IM_COL32(255, 255, 255, 230), 24, 1.5f);
-        ImFont* font = ImGui::GetFont();
+        ImFont* font = RemixUi::Font();
         const float size = r * 1.3f;
         ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0.0f, "A");
         dl->AddText(font, size, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), IM_COL32(255, 255, 255, 255), "A");
@@ -240,7 +240,7 @@ float DrawChip(ImDrawList* dl, ImVec2 pos, float h, const char* label) {
         return h;
     }
 
-    ImFont* font = ImGui::GetFont();
+    ImFont* font = RemixUi::Font();
     const float size = h * 0.62f;
     ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0.0f, label);
     const float w = std::max(h, ts.x + h * 0.5f);
@@ -253,12 +253,12 @@ float DrawChip(ImDrawList* dl, ImVec2 pos, float h, const char* label) {
 }
 
 float TextWidth(float size, const char* text) {
-    return ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, text).x;
+    return RemixUi::Font()->CalcTextSizeA(size, FLT_MAX, 0.0f, text).x;
 }
 
 void DrawText(ImDrawList* dl, float size, ImVec2 pos, ImU32 color, const char* text) {
-    dl->AddText(ImGui::GetFont(), size, ImVec2(pos.x + 1.5f, pos.y + 1.5f), IM_COL32(0, 0, 0, 200), text);
-    dl->AddText(ImGui::GetFont(), size, pos, color, text);
+    dl->AddText(RemixUi::Font(), size, ImVec2(pos.x + 1.5f, pos.y + 1.5f), IM_COL32(0, 0, 0, 200), text);
+    dl->AddText(RemixUi::Font(), size, pos, color, text);
 }
 
 // Bottom line of hints

@@ -22,6 +22,10 @@ constexpr ImU32 kDim = IM_COL32(170, 154, 122, 255);
 ImTextureID ItemIcon(int item);
 ImTextureID QuestIcon(int questItem);
 
+// The font of the Remix menus, the game's default one until it is set
+void SetFont(ImFont* font);
+ImFont* Font();
+
 float TextWidth(float size, const char* text);
 void Text(ImDrawList* dl, float size, ImVec2 pos, ImU32 color, const std::string& text);
 void TextCentered(ImDrawList* dl, float size, ImVec2 center, ImU32 color, const std::string& text);

@@ -37,6 +37,7 @@
 #include "Enhancements/randomizer/randomizer_entrance_tracker.h"
 #include "Enhancements/randomizer/randomizer_check_tracker.h"
 #include "Enhancements/randomizer/static_data.h"
+#include "soh/Enhancements/Remix/RemixUi.h"
 #include "soh/Enhancements/randomizer/settings.h"
 #include "soh/Enhancements/savestates.h"
 #include "soh/Enhancements/speedrun/Speedrun.h"
@@ -431,6 +432,10 @@ OTRGlobals::OTRGlobals() {
         fontStandardLarger = CreateFontWithSize(20.0f, "fonts/Montserrat-Regular.ttf");
         fontStandardLargest = CreateFontWithSize(24.0f, "fonts/Montserrat-Regular.ttf");
         fontJapanese = CreateFontWithSize(24.0f, "fonts/NotoSansJP-Regular.ttf", true);
+        // Remix of Harkinian: the lettering of its menus. An older soh.o2r does not carry it.
+        if (context->GetResourceManager()->GetArchiveManager()->HasFile("fonts/Marcellus-Regular.ttf")) {
+            RemixUi::SetFont(CreateFontWithSize(48.0f, "fonts/Marcellus-Regular.ttf"));
+        }
         ImGui::GetIO().FontDefault = fontStandardLarger;
     }
 
