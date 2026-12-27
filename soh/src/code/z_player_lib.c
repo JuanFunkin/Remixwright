@@ -10,6 +10,7 @@
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/Enhancements/randomizer/draw.h"
 #include "soh/ResourceManagerHelpers.h"
+#include "soh/Enhancements/Remix/RemixLinkModel.h"
 
 #include <stdlib.h>
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -1093,7 +1094,16 @@ void Player_DrawImpl(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dL
 
     sDListsLodOffset = lod * 2;
 
-    SkelAnime_DrawFlexLod(play, skeleton, jointTable, dListCount, overrideLimbDraw, postLimbDraw, data, lod);
+    // The checks below want the caller's callback, so the model option swaps copies
+    OverrideLimbDrawOpa drawOverride = overrideLimbDraw;
+    PostLimbDrawOpa drawPost = postLimbDraw;
+    s32 remixModel = RemixLinkModel_Begin(play, &drawOverride, &drawPost);
+
+    SkelAnime_DrawFlexLod(play, skeleton, jointTable, dListCount, drawOverride, drawPost, data, lod);
+
+    if (remixModel) {
+        RemixLinkModel_End(play);
+    }
 
     if (!GameInteractor_InvisibleLinkActive() &&
         ((CVarGetInteger(CVAR_ENHANCEMENT("FirstPersonGauntlets"), 0) && LINK_IS_ADULT) ||

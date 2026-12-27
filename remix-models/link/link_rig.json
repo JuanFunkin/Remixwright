@@ -1,0 +1,698 @@
+{
+ "adult": {
+  "idle": [
+   [
+    -57,
+    3377,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    -16384,
+    730,
+    -16384
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    2332,
+    3070,
+    -4374
+   ],
+   [
+    0,
+    0,
+    8198
+   ],
+   [
+    2115,
+    1887,
+    -20292
+   ],
+   [
+    -1632,
+    -2986,
+    -4648
+   ],
+   [
+    0,
+    0,
+    8327
+   ],
+   [
+    -1967,
+    -1551,
+    -20002
+   ],
+   [
+    16384,
+    -2295,
+    16384
+   ],
+   [
+    -24,
+    -431,
+    13532
+   ],
+   [
+    0,
+    0,
+    19902
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    2353,
+    -4705,
+    30867
+   ],
+   [
+    0,
+    0,
+    -6675
+   ],
+   [
+    -36,
+    -503,
+    -16171
+   ],
+   [
+    -793,
+    4973,
+    -30158
+   ],
+   [
+    0,
+    0,
+    -22217
+   ],
+   [
+    3940,
+    2803,
+    -16884
+   ],
+   [
+    -16384,
+    27240,
+    -730
+   ],
+   [
+    0,
+    0,
+    0
+   ]
+  ],
+  "limbs": [
+   {
+    "child": 1,
+    "displayList": "",
+    "farDisplayList": "",
+    "position": [
+     -57,
+     3377,
+     0
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 2,
+    "displayList": "__OTR__objects/object_link_boy/gLinkAdultWaistNearDL",
+    "farDisplayList": "__OTR__objects/object_link_boy/gLinkAdultWaistFarDL",
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "sibling": 9
+   },
+   {
+    "child": 3,
+    "displayList": "",
+    "farDisplayList": "",
+    "position": [
+     945,
+     0,
+     0
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 4,
+    "displayList": "__OTR__objects/object_link_boy/gLinkAdultRightThighNearDL",
+    "farDisplayList": "__OTR__objects/object_link_boy/gLinkAdultRightThighFarDL",
+    "position": [
+     -399,
+     69,
+     -249
+    ],
+    "sibling": 6
+   },
+   {
+    "child": 5,
+    "displayList": "__OTR__objects/object_link_boy/gLinkAdultRightLegNearDL",
+    "farDisplayList": "__OTR__objects/object_link_boy/gLinkAdultRightLegFarDL",
+    "position": [
+     1306,
+     0,
+     0
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 255,
+    "displayList": "__OTR__objects/object_link_boy/gLinkAdultRightFootNearDL",
+    "farDisplayList": "__OTR__objects/object_link_boy/gLinkAdultRightFootFarDL",
+    "position": [
+     1256,
+     5,
+     11
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 7,
+    "displayList": "__OTR__objects/object_link_boy/gLinkAdultLeftThighNearDL",
+    "farDisplayList": "__OTR__objects/object_link_boy/gLinkAdultLeftThighFarDL",
+    "position": [
+     -396,
+     76,
+     264
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 8,
+    "displayList": "__OTR__objects/object_link_boy/gLinkAdultLeftLegNearDL",
+    "farDisplayList": "__OTR__objects/object_link_boy/gLinkAdultLeftLegFarDL",
+    "position": [
+     1304,
+     0,
+     0
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 255,
+    "displayList": "__OTR__objects/object_link_boy/gLinkAdultLeftFootNearDL",
+    "farDisplayList": "__OTR__objects/object_link_boy/gLinkAdultLeftFootFarDL",
+    "position": [
+     1257,
+     6,
+     3
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 10,
+    "displayList": "",
+    "farDisplayList": "",
+    "position": [
+     0,
+     21,
+     -7
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 11,
+    "displayList": "__OTR__objects/object_link_boy/gLinkAdultHeadNearDL",
+    "farDisplayList": "__OTR__objects/object_link_boy/gLinkAdultHeadFarDL",
+    "position": [
+     1392,
+     -259,
+     0
+    ],
+    "sibling": 12
+   },
+   {
+    "child": 255,
+    "displayList": "__OTR__objects/object_link_boy/gLinkAdultHatNearDL",
+    "farDisplayList": "__OTR__objects/object_link_boy/gLinkAdultHatFarDL",
+    "position": [
+     -298,
+     -700,
+     0
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 255,
+    "displayList": "__OTR__objects/object_link_boy/gLinkAdultCollarNearDL",
+    "farDisplayList": "__OTR__objects/object_link_boy/gLinkAdultCollarFarDL",
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "sibling": 13
+   },
+   {
+    "child": 14,
+    "displayList": "__OTR__objects/object_link_boy/gLinkAdultLeftShoulderNearDL",
+    "farDisplayList": "__OTR__objects/object_link_boy/gLinkAdultLeftShoulderFarDL",
+    "position": [
+     1039,
+     -172,
+     680
+    ],
+    "sibling": 16
+   },
+   {
+    "child": 15,
+    "displayList": "__OTR__objects/object_link_boy/gLinkAdultLeftArmNearDL",
+    "farDisplayList": "__OTR__objects/object_link_boy/gLinkAdultLeftArmFarDL",
+    "position": [
+     919,
+     0,
+     0
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 255,
+    "displayList": "__OTR__objects/object_link_boy/gLinkAdultLeftHandNearDL",
+    "farDisplayList": "__OTR__objects/object_link_boy/gLinkAdultLeftHandFarDL",
+    "position": [
+     754,
+     0,
+     0
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 17,
+    "displayList": "__OTR__objects/object_link_boy/gLinkAdultRightShoulderNearDL",
+    "farDisplayList": "__OTR__objects/object_link_boy/gLinkAdultRightShoulderFarDL",
+    "position": [
+     1039,
+     -173,
+     -680
+    ],
+    "sibling": 19
+   },
+   {
+    "child": 18,
+    "displayList": "__OTR__objects/object_link_boy/gLinkAdultRightArmNearDL",
+    "farDisplayList": "__OTR__objects/object_link_boy/gLinkAdultRightArmFarDL",
+    "position": [
+     919,
+     0,
+     0
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 255,
+    "displayList": "__OTR__objects/object_link_boy/gLinkAdultRightHandNearDL",
+    "farDisplayList": "__OTR__objects/object_link_boy/gLinkAdultRightHandFarDL",
+    "position": [
+     754,
+     0,
+     0
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 255,
+    "displayList": "__OTR__objects/object_link_boy/gLinkAdultMasterSwordAndSheathNearDL",
+    "farDisplayList": "__OTR__objects/object_link_boy/gLinkAdultMasterSwordAndSheathFarDL",
+    "position": [
+     978,
+     -692,
+     342
+    ],
+    "sibling": 20
+   },
+   {
+    "child": 255,
+    "displayList": "__OTR__objects/object_link_boy/gLinkAdultTorsoNearDL",
+    "farDisplayList": "__OTR__objects/object_link_boy/gLinkAdultTorsoFarDL",
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "sibling": 255
+   }
+  ],
+  "matrices": 18
+ },
+ "child": {
+  "idle": [
+   [
+    -57,
+    3377,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    -16384,
+    730,
+    -16384
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    2332,
+    3070,
+    -4374
+   ],
+   [
+    0,
+    0,
+    8198
+   ],
+   [
+    2115,
+    1887,
+    -20292
+   ],
+   [
+    -1632,
+    -2986,
+    -4648
+   ],
+   [
+    0,
+    0,
+    8327
+   ],
+   [
+    -1967,
+    -1551,
+    -20002
+   ],
+   [
+    16384,
+    -2295,
+    16384
+   ],
+   [
+    -24,
+    -431,
+    13532
+   ],
+   [
+    0,
+    0,
+    19902
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    2353,
+    -4705,
+    30867
+   ],
+   [
+    0,
+    0,
+    -6675
+   ],
+   [
+    -36,
+    -503,
+    -16171
+   ],
+   [
+    -793,
+    4973,
+    -30158
+   ],
+   [
+    0,
+    0,
+    -22217
+   ],
+   [
+    3940,
+    2803,
+    -16884
+   ],
+   [
+    -16384,
+    27240,
+    -730
+   ],
+   [
+    0,
+    0,
+    0
+   ]
+  ],
+  "limbs": [
+   {
+    "child": 1,
+    "displayList": "",
+    "farDisplayList": "",
+    "position": [
+     0,
+     2376,
+     0
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 2,
+    "displayList": "__OTR__objects/object_link_child/gLinkChildWaistNearDL",
+    "farDisplayList": "__OTR__objects/object_link_child/gLinkChildWaistFarDL",
+    "position": [
+     -4,
+     -104,
+     0
+    ],
+    "sibling": 9
+   },
+   {
+    "child": 3,
+    "displayList": "",
+    "farDisplayList": "",
+    "position": [
+     607,
+     0,
+     0
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 4,
+    "displayList": "__OTR__objects/object_link_child/gLinkChildRightThighNearDL",
+    "farDisplayList": "__OTR__objects/object_link_child/gLinkChildRightThighFarDL",
+    "position": [
+     -172,
+     50,
+     -190
+    ],
+    "sibling": 6
+   },
+   {
+    "child": 5,
+    "displayList": "__OTR__objects/object_link_child/gLinkChildRightShinNearDL",
+    "farDisplayList": "__OTR__objects/object_link_child/gLinkChildRightShinFarDL",
+    "position": [
+     697,
+     0,
+     0
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 255,
+    "displayList": "__OTR__objects/object_link_child/gLinkChildRightFootNearDL",
+    "farDisplayList": "__OTR__objects/object_link_child/gLinkChildRightFootFarDL",
+    "position": [
+     825,
+     5,
+     11
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 7,
+    "displayList": "__OTR__objects/object_link_child/gLinkChildLeftThighNearDL",
+    "farDisplayList": "__OTR__objects/object_link_child/gLinkChildLeftThighFarDL",
+    "position": [
+     -170,
+     57,
+     192
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 8,
+    "displayList": "__OTR__objects/object_link_child/gLinkChildLeftShinNearDL",
+    "farDisplayList": "__OTR__objects/object_link_child/gLinkChildLeftShinFarDL",
+    "position": [
+     695,
+     0,
+     0
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 255,
+    "displayList": "__OTR__objects/object_link_child/gLinkChildLeftFootNearDL",
+    "farDisplayList": "__OTR__objects/object_link_child/gLinkChildLeftFootFarDL",
+    "position": [
+     817,
+     8,
+     4
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 10,
+    "displayList": "",
+    "farDisplayList": "",
+    "position": [
+     0,
+     -103,
+     -7
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 11,
+    "displayList": "__OTR__objects/object_link_child/gLinkChildHeadNearDL",
+    "farDisplayList": "__OTR__objects/object_link_child/gLinkChildHeadFarDL",
+    "position": [
+     996,
+     -201,
+     -1
+    ],
+    "sibling": 12
+   },
+   {
+    "child": 255,
+    "displayList": "__OTR__objects/object_link_child/gLinkChildHatNearDL",
+    "farDisplayList": "__OTR__objects/object_link_child/gLinkChildHatFarDL",
+    "position": [
+     -365,
+     -670,
+     0
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 255,
+    "displayList": "__OTR__objects/object_link_child/gLinkChildCollarNearDL",
+    "farDisplayList": "__OTR__objects/object_link_child/gLinkChildCollarFarDL",
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "sibling": 13
+   },
+   {
+    "child": 14,
+    "displayList": "__OTR__objects/object_link_child/gLinkChildLeftShoulderNearDL",
+    "farDisplayList": "__OTR__objects/object_link_child/gLinkChildLeftShoulderFarDL",
+    "position": [
+     696,
+     -175,
+     466
+    ],
+    "sibling": 16
+   },
+   {
+    "child": 15,
+    "displayList": "__OTR__objects/object_link_child/gLinkChildLeftForearmNearDL",
+    "farDisplayList": "__OTR__objects/object_link_child/gLinkChildLeftForearmFarDL",
+    "position": [
+     581,
+     0,
+     0
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 255,
+    "displayList": "__OTR__objects/object_link_child/gLinkChildLeftHandNearDL",
+    "farDisplayList": "__OTR__objects/object_link_child/gLinkChildLeftHandFarDL",
+    "position": [
+     514,
+     0,
+     0
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 17,
+    "displayList": "__OTR__objects/object_link_child/gLinkChildRightShoulderNearDL",
+    "farDisplayList": "__OTR__objects/object_link_child/gLinkChildRightShoulderFarDL",
+    "position": [
+     696,
+     -175,
+     -466
+    ],
+    "sibling": 19
+   },
+   {
+    "child": 18,
+    "displayList": "__OTR__objects/object_link_child/gLinkChildRightForearmNearDL",
+    "farDisplayList": "__OTR__objects/object_link_child/gLinkChildRightForearmFarDL",
+    "position": [
+     577,
+     0,
+     0
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 255,
+    "displayList": "__OTR__objects/object_link_child/gLinkChildRightHandNearDL",
+    "farDisplayList": "__OTR__objects/object_link_child/gLinkChildRightHandFarDL",
+    "position": [
+     525,
+     0,
+     0
+    ],
+    "sibling": 255
+   },
+   {
+    "child": 255,
+    "displayList": "__OTR__objects/object_link_child/gLinkChildSwordAndSheathNearDL",
+    "farDisplayList": "__OTR__objects/object_link_child/gLinkChildSwordAndSheathFarDL",
+    "position": [
+     657,
+     -523,
+     367
+    ],
+    "sibling": 20
+   },
+   {
+    "child": 255,
+    "displayList": "__OTR__objects/object_link_child/gLinkChildTorsoNearDL",
+    "farDisplayList": "__OTR__objects/object_link_child/gLinkChildTorsoFarDL",
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "sibling": 255
+   }
+  ],
+  "matrices": 18
+ }
+}
