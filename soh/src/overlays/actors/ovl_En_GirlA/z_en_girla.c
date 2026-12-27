@@ -5,6 +5,7 @@
  */
 
 #include "z_en_girla.h"
+#include "soh/Enhancements/Remix/RemixMasks.h"
 #include "vt.h"
 
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
@@ -1180,7 +1181,7 @@ void EnGirlA_SetItemDescription(PlayState* play, EnGirlA* this) {
                 }
                 break;
             case SI_MASK_OF_TRUTH:
-                if (Flags_GetItemGetInf(ITEMGETINF_3B)) {
+                if (Flags_GetItemGetInf(ITEMGETINF_3B) || RemixMasks_Enabled()) {
                     isMaskFreeToBorrow = true;
                 }
                 break;
@@ -1251,7 +1252,9 @@ s32 EnGirlA_TrySetMaskItemDescription(EnGirlA* this, PlayState* play) {
 
     if ((this->actor.params >= SI_KEATON_MASK) && (this->actor.params <= SI_GERUDO_MASK)) {
         params = this->actor.params - SI_KEATON_MASK;
-        if (INV_CONTENT(ITEM_TRADE_CHILD) == sMaskShopItems[params]) {
+        // With Carry All Masks every mask already owned is off the shelf
+        if (INV_CONTENT(ITEM_TRADE_CHILD) == sMaskShopItems[params] ||
+            (RemixMasks_Enabled() && RemixMasks_Has(sMaskShopItems[params]))) {
             EnGirlA_SetItemOutOfStock(play, this);
         } else {
             EnGirlA_SetItemDescription(play, this);
@@ -1302,7 +1305,7 @@ void EnGirlA_WaitForObject(EnGirlA* this, PlayState* play) {
                 this->itemBuyPromptTextId = itemEntry->itemBuyPromptTextId;
                 break;
             case SI_MASK_OF_TRUTH:
-                if (Flags_GetItemGetInf(ITEMGETINF_3B)) {
+                if (Flags_GetItemGetInf(ITEMGETINF_3B) || RemixMasks_Enabled()) {
                     this->actor.textId = 0x70BB;
                     this->itemBuyPromptTextId = itemEntry->itemBuyPromptTextId;
                 } else {

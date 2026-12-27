@@ -1,5 +1,6 @@
 #include "z_en_ossan.h"
 #include "vt.h"
+#include "soh/Enhancements/Remix/RemixMasks.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "objects/object_ossan/object_ossan.h"
 #include "objects/object_oF1d_map/object_oF1d_map.h"
@@ -376,6 +377,9 @@ s16 ShopItemDisp_Default(s16 v) {
 }
 
 s16 ShopItemDisp_SpookyMask(s16 v) {
+    if (RemixMasks_Enabled()) {
+        return v;
+    }
     // Sold Skull Mask
     if (Flags_GetItemGetInf(ITEMGETINF_39)) {
         return v;
@@ -384,6 +388,9 @@ s16 ShopItemDisp_SpookyMask(s16 v) {
 }
 
 s16 ShopItemDisp_SkullMask(s16 v) {
+    if (RemixMasks_Enabled()) {
+        return v;
+    }
     // Sold Keaton Mask
     if (Flags_GetItemGetInf(ITEMGETINF_38)) {
         return v;
@@ -392,6 +399,9 @@ s16 ShopItemDisp_SkullMask(s16 v) {
 }
 
 s16 ShopItemDisp_BunnyHood(s16 v) {
+    if (RemixMasks_Enabled()) {
+        return v;
+    }
     // Sold Spooky Mask
     if (Flags_GetItemGetInf(ITEMGETINF_3A)) {
         return v;
@@ -400,6 +410,9 @@ s16 ShopItemDisp_BunnyHood(s16 v) {
 }
 
 s16 ShopItemDisp_ZoraMask(s16 v) {
+    if (RemixMasks_Enabled()) {
+        return v;
+    }
     // Obtained Mask of Truth
     if (Flags_GetItemGetInf(ITEMGETINF_3F)) {
         return v;
@@ -408,6 +421,9 @@ s16 ShopItemDisp_ZoraMask(s16 v) {
 }
 
 s16 ShopItemDisp_GoronMask(s16 v) {
+    if (RemixMasks_Enabled()) {
+        return v;
+    }
     // Obtained Mask of Truth
     if (Flags_GetItemGetInf(ITEMGETINF_3F)) {
         return v;
@@ -416,6 +432,9 @@ s16 ShopItemDisp_GoronMask(s16 v) {
 }
 
 s16 ShopItemDisp_GerudoMask(s16 v) {
+    if (RemixMasks_Enabled()) {
+        return v;
+    }
     // Obtained Mask of Truth
     if (Flags_GetItemGetInf(ITEMGETINF_3F)) {
         return v;
@@ -1743,7 +1762,8 @@ void EnOssan_State_ItemPurchased(EnOssan* this, PlayState* play, Player* player)
             EnOssan_ResetItemPosition(this);
             item = this->shelfSlots[this->cursorIndex];
             item->updateStockedItemFunc(play, item);
-            if (itemTemp->actor.params == SI_MASK_OF_TRUTH && !Flags_GetItemGetInf(ITEMGETINF_3F)) {
+            if (itemTemp->actor.params == SI_MASK_OF_TRUTH && !Flags_GetItemGetInf(ITEMGETINF_3F) &&
+                (!RemixMasks_Enabled() || Flags_GetEventChkInf(EVENTCHKINF_PAID_BACK_BUNNY_HOOD_FEE))) {
                 Flags_SetItemGetInf(ITEMGETINF_3F);
                 Message_ContinueTextbox(play, 0x70AB);
                 this->happyMaskShopState = OSSAN_HAPPY_STATE_BORROWED_FIRST_MASK;
@@ -2124,6 +2144,26 @@ void EnOssan_InitBombchuShopkeeper(EnOssan* this, PlayState* play) {
 u16 EnOssan_SetupHelloDialog(EnOssan* this) {
     this->happyMaskShopState = OSSAN_HAPPY_STATE_NONE;
     // mask shop messages
+    if (this->actor.params == OSSAN_TYPE_MASK && RemixMasks_Enabled()) {
+        // Every mask is lent from the start. What was sold still has to be paid for before borrowing more.
+        if (Flags_GetItemGetInf(ITEMGETINF_38) && !Flags_GetEventChkInf(EVENTCHKINF_PAID_BACK_KEATON_MASK_FEE)) {
+            this->happyMaskShopState = OSSAN_HAPPY_STATE_REQUEST_PAYMENT_KEATON_MASK;
+            return 0x70A5;
+        }
+        if (Flags_GetItemGetInf(ITEMGETINF_39) && !Flags_GetEventChkInf(EVENTCHKINF_PAID_BACK_SKULL_MASK_FEE)) {
+            this->happyMaskShopState = OSSAN_HAPPY_STATE_REQUEST_PAYMENT_SKULL_MASK;
+            return 0x70C4;
+        }
+        if (Flags_GetItemGetInf(ITEMGETINF_3A) && !Flags_GetEventChkInf(EVENTCHKINF_PAID_BACK_SPOOKY_MASK_FEE)) {
+            this->happyMaskShopState = OSSAN_HAPPY_STATE_REQUEST_PAYMENT_SPOOKY_MASK;
+            return 0x70C5;
+        }
+        if (Flags_GetItemGetInf(ITEMGETINF_3B) && !Flags_GetEventChkInf(EVENTCHKINF_PAID_BACK_BUNNY_HOOD_FEE)) {
+            this->happyMaskShopState = OSSAN_HAPPY_STATE_REQUEST_PAYMENT_BUNNY_HOOD;
+            return 0x70C6;
+        }
+        return Flags_GetItemGetInf(ITEMGETINF_23) ? 0x70AC : 0x70A1;
+    }
     if (this->actor.params == OSSAN_TYPE_MASK) {
         if (GameInteractor_Should(VB_HAPPY_MASK_SHOP_CHECK_SOLD_OUT, INV_CONTENT(ITEM_TRADE_CHILD) == ITEM_SOLD_OUT,
                                   this)) {

@@ -6,6 +6,7 @@
 #include "soh_assets.h"
 
 #include "soh/Enhancements/gameplaystats.h"
+#include "soh/Enhancements/Remix/RemixMasks.h"
 #include "soh/Enhancements/custom-message/CustomMessageInterfaceAddon.h"
 #include "soh/Enhancements/cosmetics/cosmeticsTypes.h"
 #include "soh/ShipUtils.h"
@@ -2439,6 +2440,9 @@ u8 Item_Give(PlayState* play, u8 item) {
 
         temp = INV_CONTENT(item);
         INV_CONTENT(item) = item;
+        if (Item_GetSlot(item) == SLOT_TRADE_CHILD) {
+            RemixMasks_OnTradeItem(temp, item);
+        }
 
         if (temp != ITEM_NONE) {
             for (i = 1; i < ARRAY_COUNT(gSaveContext.equips.buttonItems); i++) {

@@ -225,6 +225,11 @@ void SohMenu::AddMenuEnhancements() {
             .CVar(CVAR_ENHANCEMENT("RemixPauseMenu"))
             .Options(CheckboxOptions().DefaultValue(true).Tooltip(
                 "START opens a pause menu in the style of the remake, maps included. Off: the original pause screen."));
+        AddWidget(remix, "Carry All Masks", WIDGET_CVAR_CHECKBOX)
+            .CVar(CVAR_ENHANCEMENT("RemixEightMasks"))
+            .Options(CheckboxOptions().Tooltip(
+                "The Happy Mask Shop lends all 8 masks and Link keeps every one he takes, instead of one at a time. A "
+                "sold mask still has to be paid for. The save editor gets 8 mask slots. Not used in the randomizer."));
         AddWidget(remix, "Export Link Rig", WIDGET_BUTTON)
             .Callback([](WidgetInfo& info) { RemixRigExport_Write(); })
             .Options(ButtonOptions()

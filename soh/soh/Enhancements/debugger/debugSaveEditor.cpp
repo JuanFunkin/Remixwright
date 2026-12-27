@@ -8,6 +8,7 @@
 #include <ship/Context.h>
 
 #include "debugSaveEditor.h"
+#include "soh/Enhancements/Remix/RemixMasks.h"
 #include "soh/Enhancements/randomizer/randomizer.h"
 #include "soh/Enhancements/randomizer/static_data.h"
 #include "soh/Enhancements/randomizer/item.h"
@@ -1197,6 +1198,44 @@ void DrawInventoryTab() {
     }
 
     UIWidgets::EndCard();
+
+    // Carry All Masks: the 8 slots, each one on or off
+    if (RemixMasks_Enabled()) {
+        UIWidgets::BeginCard("remixMasksCard", 0);
+        ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "Masks (click to give or take)");
+        ImGui::Spacing();
+        for (int mask = ITEM_MASK_KEATON; mask <= ITEM_MASK_TRUTH; mask++) {
+            const auto entry = itemMapping.find(mask);
+            if (entry == itemMapping.end()) {
+                continue;
+            }
+            if ((mask - ITEM_MASK_KEATON) % 4 != 0) {
+                ImGui::SameLine();
+            }
+            const bool owned = RemixMasks_Has(mask);
+            ImGui::PushID(mask);
+            PushStyleButton(Colors::DarkGray);
+            const ImVec4 tint = owned ? ImVec4(1, 1, 1, 1) : ImVec4(1, 1, 1, 0.25f);
+            if (ImGui::ImageButton(entry->second.name.c_str(), gui->GetTextureByName(entry->second.name),
+                                   ImVec2(IMAGE_SIZE, IMAGE_SIZE), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0),
+                                   tint)) {
+                RemixMasks_Set(mask, !owned);
+                u8& selected = gSaveContext.inventory.items[SLOT_TRADE_CHILD];
+                if (!owned) {
+                    selected = mask;
+                } else if (selected == mask) {
+                    selected = ITEM_NONE;
+                }
+            }
+            PopStyleButton();
+            UIWidgets::Tooltip(GetItemDisplayName(mask));
+            ImGui::PopID();
+        }
+        if (Button("Give All Masks", ButtonOptions().Color(Colors::Green))) {
+            gSaveContext.ship.remixMasks = 0xFF;
+        }
+        UIWidgets::EndCard();
+    }
 
     // Action buttons card (force to column 0)
     UIWidgets::BeginCard("inventoryActionsCard", 0);

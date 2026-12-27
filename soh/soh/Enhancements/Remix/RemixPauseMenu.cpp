@@ -1,5 +1,6 @@
 #include "RemixPauseMenu.h"
 #include "RemixFileSelect.h"
+#include "soh/Enhancements/Remix/RemixMasks.h"
 #include "RemixItemSelector.h"
 #include "RemixMapView.h"
 #include "RemixUi.h"
@@ -163,10 +164,14 @@ bool IsMask(int item) {
     return item >= ITEM_MASK_KEATON && item <= ITEM_MASK_TRUTH;
 }
 
-// Once the Happy Mask Shop is paid off any mask can be chosen, before that only the one Link carries
+// Once the Happy Mask Shop is paid off any mask can be chosen. Before that only the one Link carries, or every one
+// he has borrowed with Carry All Masks.
 bool HasMask(int mask) {
     if (!IS_RANDO && Flags_GetEventChkInf(EVENTCHKINF_PAID_BACK_BUNNY_HOOD_FEE)) {
         return true;
+    }
+    if (RemixMasks_Enabled()) {
+        return RemixMasks_Has(mask);
     }
     return gSaveContext.inventory.items[SLOT_TRADE_CHILD] == mask;
 }

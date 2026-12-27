@@ -1,5 +1,6 @@
 #include "RemixItemSelector.h"
 #include "RemixUi.h"
+#include "soh/Enhancements/Remix/RemixMasks.h"
 #include "RemixPauseMenu.h"
 
 #include <algorithm>
@@ -112,6 +113,12 @@ void BuildMasks() {
     if (!IS_RANDO && Flags_GetEventChkInf(EVENTCHKINF_PAID_BACK_BUNNY_HOOD_FEE)) {
         for (int mask = ITEM_MASK_KEATON; mask <= ITEM_MASK_TRUTH; mask++) {
             sItems.push_back({ SLOT_TRADE_CHILD, mask });
+        }
+    } else if (RemixMasks_Enabled()) {
+        for (int mask = ITEM_MASK_KEATON; mask <= ITEM_MASK_TRUTH; mask++) {
+            if (RemixMasks_Has(mask)) {
+                sItems.push_back({ SLOT_TRADE_CHILD, mask });
+            }
         }
     } else if (IsMask(carried)) {
         sItems.push_back({ SLOT_TRADE_CHILD, carried });
