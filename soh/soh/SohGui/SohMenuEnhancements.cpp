@@ -234,7 +234,7 @@ void SohMenu::AddMenuEnhancements() {
             .CVar(CVAR_ENHANCEMENT("RemixLinkModel"))
             .Options(CheckboxOptions().Tooltip(
                 "Young and adult Link use a fan recreation of the remake models by Dola, moving with the original "
-                "animations. Faces do not change expression yet. Sword, shield, items and first person stay original."));
+                "animations and expressions. Sword, shield, items and first person stay original."));
         AddWidget(remix, "Export Link Rig", WIDGET_BUTTON)
             .Callback([](WidgetInfo& info) { RemixRigExport_Write(); })
             .Options(ButtonOptions()

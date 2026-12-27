@@ -12,7 +12,7 @@ extern "C" {
 s32 RemixLinkModel_Begin(PlayState* play, OverrideLimbDrawOpa* overrideLimbDraw, PostLimbDrawOpa* postLimbDraw);
 
 // Call right after the skeleton was drawn, only if Begin returned non-zero.
-void RemixLinkModel_End(PlayState* play);
+void RemixLinkModel_End(PlayState* play, s32 eyeIndex, s32 mouthIndex);
 
 #ifdef __cplusplus
 }

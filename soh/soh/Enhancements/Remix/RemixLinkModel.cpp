@@ -1,11 +1,15 @@
 // Draws the recreated Link models (soh/assets/custom/remix/link, made by remix-models/link/convert.py) on top of the
-// original skeleton, so every original animation keeps working. Each vertex follows one limb. Sword, shield, items and
-// the hands holding them are still the original ones.
+// original skeleton, so every original animation keeps working. A vertex follows one limb, or a fixed mix of two at the
+// joints. The face has one set of triangles per eye state and per mouth state. Sword, shield and items stay original;
+// the original hand is cut out of the display lists that hold them.
 
 #include "RemixLinkModel.h"
 
 #include <cstring>
+#include <list>
+#include <map>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <ship/Context.h>
@@ -15,6 +19,7 @@
 #include <spdlog/spdlog.h>
 
 #include "soh/OTRGlobals.h"
+#include "soh/ResourceManagerHelpers.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/frame_interpolation.h"
 
@@ -34,7 +39,28 @@ namespace {
 // Matrices of this draw, one per limb, reached by the model's display lists through this segment
 constexpr int kMatrixSegment = 0x0B;
 
-enum Chunk { CHUNK_BODY, CHUNK_LEFT_OPEN, CHUNK_LEFT_FIST, CHUNK_RIGHT_OPEN, CHUNK_RIGHT_FIST, CHUNK_COUNT };
+constexpr int kEyeCount = 8;
+constexpr int kMouthCount = 4;
+constexpr int kLimbCount = PLAYER_LIMB_MAX - 1;
+
+enum Chunk {
+    CHUNK_BODY,
+    CHUNK_LEFT_OPEN,
+    CHUNK_LEFT_FIST,
+    CHUNK_RIGHT_OPEN,
+    CHUNK_RIGHT_FIST,
+    CHUNK_EYES,
+    CHUNK_MOUTH = CHUNK_EYES + kEyeCount,
+    CHUNK_COUNT = CHUNK_MOUTH + kMouthCount,
+};
+
+// A matrix between two neighbouring limbs, for the vertices of their joint
+struct Blend {
+    uint8_t a;
+    uint8_t b;
+    float t;     // share of b
+    MtxF toB;    // from a's space to b's
+};
 
 struct Texture {
     uint16_t width = 0;
@@ -48,6 +74,7 @@ struct Model {
     bool tried = false;
     bool loaded = false;
     std::vector<Texture> textures;
+    std::vector<Blend> blends;
     std::vector<Vtx> vertices[CHUNK_COUNT];
     std::vector<Gfx> dlist[CHUNK_COUNT];
 };
@@ -80,6 +107,13 @@ class Reader {
     uint32_t Word() {
         uint32_t first = Short();
         return first | (static_cast<uint32_t>(Short()) << 16);
+    }
+
+    float Float() {
+        uint32_t bits = Word();
+        float value;
+        std::memcpy(&value, &bits, sizeof(value));
+        return value;
     }
 
     bool Failed() const {
@@ -145,7 +179,7 @@ bool ReadChunk(Reader& reader, Model& model, int chunk) {
             run.limb = reader.Byte();
             run.count = reader.Byte();
             covered += run.count;
-            if (run.limb >= PLAYER_LIMB_MAX - 1) {
+            if (run.limb >= kLimbCount + model.blends.size()) {
                 return false;
             }
         }
@@ -191,8 +225,10 @@ bool ReadChunk(Reader& reader, Model& model, int chunk) {
     gDPSetCycleType(g++, G_CYC_2CYCLE);
     gDPSetTextureLUT(g++, G_TT_NONE);
     gSPTexture(g++, 0xFFFF, 0xFFFF, 0, G_TX_RENDERTILE, G_ON);
-    // The model has single sided sheets (hair, cap, belts)
-    gSPClearGeometryMode(g++, G_CULL_BACK);
+    // Some of the original lists drawn before leave lighting off, which would show the normals as colours.
+    // The model has single sided sheets (hair, cap, belts), so no culling either.
+    gSPSetGeometryMode(g++, G_ZBUFFER | G_SHADE | G_LIGHTING | G_SHADING_SMOOTH | G_FOG);
+    gSPClearGeometryMode(g++, G_CULL_BOTH | G_TEXTURE_GEN | G_TEXTURE_GEN_LINEAR);
 
     int current = -1;
     for (const Batch& batch : batches) {
@@ -225,7 +261,7 @@ bool ReadChunk(Reader& reader, Model& model, int chunk) {
 bool ReadModel(const char* data, size_t size, Model& model) {
     Reader reader(data, size);
     const uint8_t* magic = reader.Take(4);
-    if (magic == nullptr || std::memcmp(magic, "RLNK", 4) != 0 || reader.Word() != 1) {
+    if (magic == nullptr || std::memcmp(magic, "RLNK", 4) != 0 || reader.Word() != 2) {
         return false;
     }
 
@@ -245,6 +281,30 @@ bool ReadModel(const char* data, size_t size, Model& model) {
             return false;
         }
         texture.pixels.assign(pixels, pixels + bytes);
+    }
+
+    uint32_t blendCount = reader.Word();
+    // A run names its limb or blend in one byte
+    if (reader.Failed() || blendCount > 255 - kLimbCount) {
+        return false;
+    }
+    model.blends.resize(blendCount);
+    for (Blend& blend : model.blends) {
+        blend.a = reader.Byte();
+        blend.b = reader.Byte();
+        blend.t = reader.Byte() / 4.0f;
+        reader.Byte();
+        if (blend.a >= kLimbCount || blend.b >= kLimbCount) {
+            return false;
+        }
+        std::memset(&blend.toB, 0, sizeof(blend.toB));
+        // MtxF is indexed [column][row]
+        for (int row = 0; row < 3; row++) {
+            for (int column = 0; column < 4; column++) {
+                blend.toB.mf[column][row] = reader.Float();
+            }
+        }
+        blend.toB.mf[3][3] = 1.0f;
     }
 
     for (int chunk = 0; chunk < CHUNK_COUNT; chunk++) {
@@ -276,9 +336,127 @@ const Model* GetModel(bool adult) {
     return model.loaded ? &model : nullptr;
 }
 
+// Copies of the original "hand holding something" lists, without the hand
+struct HandCopy {
+    std::list<std::vector<Gfx>> lists; // a list never moves once built
+    Gfx* root = nullptr;
+    int removed = 0;
+};
+
+bool IsHandTexture(const char* name) {
+    return std::strstr(name, "HandTex") != nullptr || std::strstr(name, "ClosedHand") != nullptr;
+}
+
+Gfx* CopyWithoutHand(const Gfx* source, HandCopy& copy, bool& inHand, int depth) {
+    auto resources = Ship::Context::GetRawInstance()->GetResourceManager();
+
+    // The length first: these lists end with G_ENDDL or with a branch
+    std::vector<Gfx> list;
+    for (size_t i = 0; i < 4096; i++) {
+        Gfx command = source[i];
+        uint8_t opcode = static_cast<uint8_t>(command.words.w0 >> 24);
+        bool wide = opcode == G_SETTIMG_OTR_HASH || opcode == G_DL_OTR_HASH || opcode == G_VTX_OTR_HASH ||
+                    opcode == G_BRANCH_Z_OTR || opcode == G_MARKER || opcode == G_MTX_OTR || opcode == G_MOVEMEM_OTR;
+        bool ends = opcode == static_cast<uint8_t>(G_ENDDL);
+        const char* texture = nullptr;
+        const Gfx* child = nullptr;
+
+        if (opcode == G_SETTIMG_OTR_HASH) {
+            uint64_t hash = (static_cast<uint64_t>(source[i + 1].words.w0) << 32) +
+                            static_cast<uint32_t>(source[i + 1].words.w1);
+            texture = resources->GetArchiveManager()->HashToCString(hash);
+        } else if (opcode == G_SETTIMG_OTR_FILEPATH) {
+            texture = reinterpret_cast<const char*>(command.words.w1);
+        } else if (opcode == static_cast<uint8_t>(G_SETTIMG)) {
+            char* name = reinterpret_cast<char*>(command.words.w1);
+            if ((command.words.w1 & 1) == 0 && name != nullptr && ResourceMgr_OTRSigCheck(name)) {
+                texture = name;
+            } else {
+                inHand = false;
+            }
+        } else if (opcode == G_DL_OTR_HASH) {
+            uint64_t hash = (static_cast<uint64_t>(source[i + 1].words.w0) << 32) +
+                            static_cast<uint32_t>(source[i + 1].words.w1);
+            child = static_cast<const Gfx*>(resources->GetResourceRawPointer(hash));
+        } else if (opcode == G_DL_OTR_FILEPATH) {
+            child = static_cast<const Gfx*>(
+                resources->GetResourceRawPointer(reinterpret_cast<const char*>(command.words.w1)));
+        }
+
+        // Palettes are loaded in between and say nothing about what gets drawn
+        if (texture != nullptr && std::strstr(texture, "TLUT") == nullptr && std::strstr(texture, "Tlut") == nullptr) {
+            inHand = IsHandTexture(texture);
+        }
+
+        if (inHand && (opcode == static_cast<uint8_t>(G_TRI1) || opcode == static_cast<uint8_t>(G_TRI2) ||
+                       opcode == static_cast<uint8_t>(G_QUAD) || opcode == G_TRI1_OTR)) {
+            Gfx nothing = gsDPNoOp();
+            list.push_back(nothing);
+            copy.removed++;
+            continue;
+        }
+
+        if (child != nullptr && depth < 4) {
+            bool branch = ((command.words.w0 >> 16) & 1) != 0;
+            Gfx* copied = CopyWithoutHand(child, copy, inHand, depth + 1);
+            Gfx call;
+            if (branch) {
+                gSPBranchList(&call, copied);
+            } else {
+                __gSPDisplayList(&call, copied);
+            }
+            list.push_back(call);
+            if (wide) {
+                Gfx nothing = gsDPNoOp();
+                list.push_back(nothing);
+                i++;
+            }
+            if (branch) {
+                break;
+            }
+            continue;
+        }
+
+        list.push_back(command);
+        if (wide) {
+            list.push_back(source[++i]);
+        }
+        if (ends || (opcode == static_cast<uint8_t>(G_DL) && ((command.words.w0 >> 16) & 1) != 0)) {
+            break;
+        }
+    }
+
+    Gfx end = gsSPEndDisplayList();
+    list.push_back(end);
+    copy.lists.push_back(std::move(list));
+    return copy.lists.back().data();
+}
+
+// nullptr if there is no hand to cut out of it
+Gfx* WithoutHand(Gfx* dList) {
+    static std::map<const Gfx*, std::unique_ptr<HandCopy>> copies;
+
+    // The pause screen passes the name of the list
+    if (ResourceMgr_OTRSigCheck(reinterpret_cast<char*>(dList))) {
+        dList = ResourceMgr_LoadGfxByName(reinterpret_cast<const char*>(dList));
+        if (dList == nullptr) {
+            return nullptr;
+        }
+    }
+
+    std::unique_ptr<HandCopy>& copy = copies[dList];
+    if (copy == nullptr) {
+        copy = std::make_unique<HandCopy>();
+        bool inHand = false;
+        copy->root = CopyWithoutHand(dList, *copy, inHand, 0);
+    }
+    return copy->removed > 0 ? copy->root : nullptr;
+}
+
 // State of the skeleton being drawn
 const Model* sModel = nullptr;
 Mtx* sMatrices = nullptr;
+MtxF sLimbs[kLimbCount];
 OverrideLimbDrawOpa sOverride = nullptr;
 PostLimbDrawOpa sPost = nullptr;
 bool sDrawLeftHand = false;
@@ -289,6 +467,23 @@ bool sRightFist = false;
 Gfx sEmptyDList[] = {
     gsSPEndDisplayList(),
 };
+
+// Open and empty closed hands are simply replaced. The others come with what they hold, which stays.
+void ReplaceHand(Gfx** dList, bool empty, bool closed, bool& draw, bool& fist) {
+    if (empty) {
+        draw = true;
+        fist = closed;
+        *dList = sEmptyDList;
+        return;
+    }
+
+    Gfx* item = WithoutHand(*dList);
+    if (item != nullptr) {
+        draw = true;
+        fist = true;
+        *dList = item;
+    }
+}
 
 s32 OverrideLimb(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s* rot, void* data) {
     s32 skip = sOverride(play, limbIndex, dList, pos, rot, data);
@@ -317,19 +512,13 @@ s32 OverrideLimb(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s*
             *dList = sEmptyDList;
             break;
         case PLAYER_LIMB_L_HAND:
-            // Only empty hands are replaced: the others come with what they hold
-            if (sLeftHandType == PLAYER_MODELTYPE_LH_OPEN || sLeftHandType == PLAYER_MODELTYPE_LH_CLOSED) {
-                sDrawLeftHand = true;
-                sLeftFist = sLeftHandType == PLAYER_MODELTYPE_LH_CLOSED;
-                *dList = sEmptyDList;
-            }
+            ReplaceHand(dList, sLeftHandType == PLAYER_MODELTYPE_LH_OPEN || sLeftHandType == PLAYER_MODELTYPE_LH_CLOSED,
+                        sLeftHandType == PLAYER_MODELTYPE_LH_CLOSED, sDrawLeftHand, sLeftFist);
             break;
         case PLAYER_LIMB_R_HAND:
-            if (sRightHandType == PLAYER_MODELTYPE_RH_OPEN || sRightHandType == PLAYER_MODELTYPE_RH_CLOSED) {
-                sDrawRightHand = true;
-                sRightFist = sRightHandType == PLAYER_MODELTYPE_RH_CLOSED;
-                *dList = sEmptyDList;
-            }
+            ReplaceHand(dList,
+                        sRightHandType == PLAYER_MODELTYPE_RH_OPEN || sRightHandType == PLAYER_MODELTYPE_RH_CLOSED,
+                        sRightHandType == PLAYER_MODELTYPE_RH_CLOSED, sDrawRightHand, sRightFist);
             break;
         default:
             break;
@@ -342,6 +531,7 @@ void PostLimb(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* rot, void* dat
     // Before the original callback, which is free to move the matrix around
     if (limbIndex >= 1 && limbIndex < PLAYER_LIMB_MAX) {
         Matrix_ToMtx(&sMatrices[limbIndex - 1], const_cast<char*>(__FILE__), __LINE__);
+        Matrix_Get(&sLimbs[limbIndex - 1]);
     }
     if (sPost != nullptr) {
         sPost(play, limbIndex, dList, rot, data);
@@ -364,8 +554,10 @@ extern "C" s32 RemixLinkModel_Begin(PlayState* play, OverrideLimbDrawOpa* overri
         return false;
     }
 
-    sMatrices = static_cast<Mtx*>(Graph_Alloc(play->state.gfxCtx, PLAYER_LIMB_MAX * sizeof(Mtx)));
-    std::memset(sMatrices, 0, PLAYER_LIMB_MAX * sizeof(Mtx));
+    size_t matrixCount = kLimbCount + sModel->blends.size();
+    sMatrices = static_cast<Mtx*>(Graph_Alloc(play->state.gfxCtx, matrixCount * sizeof(Mtx)));
+    std::memset(sMatrices, 0, matrixCount * sizeof(Mtx));
+    std::memset(sLimbs, 0, sizeof(sLimbs));
     sOverride = *overrideLimbDraw;
     sPost = *postLimbDraw;
     sDrawLeftHand = false;
@@ -375,20 +567,39 @@ extern "C" s32 RemixLinkModel_Begin(PlayState* play, OverrideLimbDrawOpa* overri
     return true;
 }
 
-extern "C" void RemixLinkModel_End(PlayState* play) {
-    auto draw = [&](int chunk) {
-        OPEN_DISPS(play->state.gfxCtx);
-        gSPDisplayList(POLY_OPA_DISP++, const_cast<Gfx*>(sModel->dlist[chunk].data()));
-        CLOSE_DISPS(play->state.gfxCtx);
-    };
+extern "C" void RemixLinkModel_End(PlayState* play, s32 eyeIndex, s32 mouthIndex) {
+    GraphicsContext* gfxCtx = play->state.gfxCtx;
 
-    {
-        OPEN_DISPS(play->state.gfxCtx);
-        gSPSegment(POLY_OPA_DISP++, kMatrixSegment, reinterpret_cast<uintptr_t>(sMatrices));
-        CLOSE_DISPS(play->state.gfxCtx);
+    // Through Matrix_MtxFToMtx, so that frame interpolation smooths these like the limbs
+    for (size_t i = 0; i < sModel->blends.size(); i++) {
+        Blend blend = sModel->blends[i];
+        MtxF inB;
+        MtxF mixed;
+
+        Matrix_Push();
+        Matrix_Put(&sLimbs[blend.b]);
+        Matrix_Mult(&blend.toB, MTXMODE_APPLY);
+        Matrix_Get(&inB);
+        Matrix_Pop();
+
+        for (int column = 0; column < 4; column++) {
+            for (int row = 0; row < 4; row++) {
+                float a = sLimbs[blend.a].mf[column][row];
+                mixed.mf[column][row] = a + (inB.mf[column][row] - a) * blend.t;
+            }
+        }
+        Matrix_MtxFToMtx(&mixed, &sMatrices[kLimbCount + i]);
     }
 
+    gSPSegment(gfxCtx->polyOpa.p++, kMatrixSegment, reinterpret_cast<uintptr_t>(sMatrices));
+
+    auto draw = [&](int chunk) {
+        gSPDisplayList(gfxCtx->polyOpa.p++, const_cast<Gfx*>(sModel->dlist[chunk].data()));
+    };
+
     draw(CHUNK_BODY);
+    draw(CHUNK_EYES + CLAMP(eyeIndex, 0, kEyeCount - 1));
+    draw(CHUNK_MOUTH + CLAMP(mouthIndex, 0, kMouthCount - 1));
     if (sDrawLeftHand) {
         draw(sLeftFist ? CHUNK_LEFT_FIST : CHUNK_LEFT_OPEN);
     }

@@ -4,8 +4,9 @@
 Usage (from the repository root): python3 remix-models/link/convert.py
 Needs numpy, Pillow and pymeshlab. Writes soh/assets/custom/remix/link/{adult,child}.rlnk (packed into soh.o2r).
 
-Every vertex is bound rigidly to one of Link's limbs, so the game's own animations move the model. The game's skeleton
-comes from link_rig.json ("Export Link Rig" in the Remix menu).
+Every vertex follows one of Link's limbs, or a fixed mix of two neighbouring ones at the joints, so the game's own
+animations move the model. The game's skeleton comes from link_rig.json ("Export Link Rig" in the Remix menu). The
+model's face bones are posed here to make one set of eyes per game eye state and one mouth per game mouth state.
 """
 import io
 import json
@@ -21,11 +22,13 @@ OUT = HERE.parent.parent / "soh/assets/custom/remix/link"
 
 # scale: game units per model unit, fitted to the shoulders and legs of each skeleton
 AGES = {
-    "adult": dict(file="adult_link.glb", scale=310.0, triangles=13000),
-    "child": dict(file="young_link.glb", scale=270.0, triangles=12000),
+    "adult": dict(file="adult_link.glb", scale=310.0, triangles=34000),
+    "child": dict(file="young_link.glb", scale=270.0, triangles=30000),
 }
-# The game draws its own sword, shield and items. The mouth stays shut, so its inside is not needed.
-SKIP = ("Weapon", "Teeth")
+# The game draws its own sword, shield and items
+SKIP = ("Weapon",)
+# Kept whole and posed for expressions
+FACE = ("Face", "Eyebrow", "Eyelashes", "Eye_Inner", "Teeth")
 TUNIC = ("Vest", "Angin", "Cloth", "PantsParts")
 CUTOUT = ("AlphaMask", "Eyelashes", "Eyebrow", "Hairs", "Feather")
 BIG_TEXTURE = ("Vest", "ShoulderBelt", "Face", "Leather", "Boots", "Glove")
@@ -43,7 +46,18 @@ BONES = {
     "Right leg": R_THIGH, "Right knee": R_SHIN, "Right ankle": R_FOOT,
 }
 
-CHUNKS = ("body", "left_open", "left_fist", "right_open", "right_fist")
+# In the order of PlayerEyes and PlayerMouth
+EYES = ("open", "half", "closed", "right", "left", "wide", "down", "wincing")
+MOUTHS = ("closed", "half", "open", "smile")
+CHUNKS = (("body", "left_open", "left_fist", "right_open", "right_fist") + tuple("eyes_" + e for e in EYES) +
+          tuple("mouth_" + m for m in MOUTHS))
+
+# Neighbouring limbs that share the vertices of their joint, parent first
+PAIRS = ((WAIST, TORSO), (TORSO, HEAD), (HEAD, HAT), (TORSO, L_UPPER), (L_UPPER, L_FORE), (L_FORE, L_HAND),
+         (TORSO, R_UPPER), (R_UPPER, R_FORE), (R_FORE, R_HAND), (WAIST, L_THIGH), (L_THIGH, L_SHIN),
+         (L_SHIN, L_FOOT), (WAIST, R_THIGH), (R_THIGH, R_SHIN), (R_SHIN, R_FOOT))
+# Vertex "limbs" from here on are blends: FIRST_BLEND + index into the file's blend table
+FIRST_BLEND = 21
 
 
 def load_glb(path):
@@ -92,6 +106,8 @@ def axis_rotation(axis, degrees):
     c, s = np.cos(a), np.sin(a)
     if axis == "x":
         return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
+    if axis == "z":
+        return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
     return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
 
 
@@ -197,9 +213,104 @@ def reference_pose(rig, age, names, joints, scale):
     bone(R_UPPER, "Right arm", "Right elbow", R_FORE, back)
     bone(R_FORE, "Right elbow", "Right wrist", R_HAND, back)
     for limb, s in ((L_HAND, "L"), (R_HAND, "R")):
+        # A hand limb is not laid out like the arm: the game turns the wrist a quarter turn, so here the fingers run
+        # along +y and the thumb (where a held sword comes out) along +x
         wrist = J["Left wrist" if s == "L" else "Right wrist"]
-        ref[limb] = (wrist, frame(J["Finger_C_1_" + s] - wrist, back), 1.0)
+        fingers = frame(J["Finger_C_1_" + s] - wrist, J["Finger_A_2_" + s] - wrist)
+        ref[limb] = (wrist, np.column_stack([fingers[:, 1], fingers[:, 0], -fingers[:, 2]]), 1.0)
     return ref
+
+
+def face_pose(names, parents, joints, eyes="open", mouth="closed"):
+    """Per joint (rotation, translation) for one expression."""
+    index = {n: i for i, n in enumerate(names)}
+    move = {}
+
+    def add(bone, R=None, pivot=None, shift=None):
+        if bone not in index:
+            return
+        R = np.eye(3) if R is None else R
+        pivot = np.zeros(3) if pivot is None else pivot
+        move[index[bone]] = (R, pivot - R @ pivot + (np.zeros(3) if shift is None else np.array(shift)))
+
+    # Upper and lower lid angles in degrees (positive moves the front of the lid down), eyeball yaw and pitch
+    upper, lower, yaw, pitch, brow_in, brow_all = {
+        "open": (0, 0, 0, 0, 0, 0), "half": (20, -4, 0, 0, 0, -0.02), "closed": (42, -9, 0, 0, 0, -0.04),
+        "right": (0, 0, -22, 0, 0, 0), "left": (0, 0, 22, 0, 0, 0), "wide": (-10, 5, 0, 0, 0, 0.09),
+        "down": (12, -3, 0, 18, 0, 0), "wincing": (44, -16, 0, 0, -0.14, -0.04),
+    }[eyes]
+    for side, sign in (("L", 1), ("R", -1)):
+        center = joints[index["Eyeball_" + side]]
+        add("Ph_Eyelid_Up_" + side, axis_rotation("x", upper), center)
+        add("Ph_Eyelid_Down_" + side, axis_rotation("x", lower), center)
+        add("Eyeball_" + side, axis_rotation("z", yaw) @ axis_rotation("x", pitch), center)
+        add("Ph_Eyebrow_In_" + side, shift=(0, 0, brow_in + brow_all))
+        add("Ph_Eyebrow_Mid_" + side, shift=(0, 0, brow_in * 0.4 + brow_all))
+        add("Eyebrow_Out_" + side, shift=(0, 0, brow_all))
+    add("Eyebrow", shift=(0, 0, brow_in + brow_all))
+
+    jaw, smile = {"closed": (0, 0), "half": (7, 0), "open": (15, 0), "smile": (2, 1)}[mouth]
+    hinge = (joints[index["Ear_L"]] + joints[index["Ear_R"]]) / 2
+    for bone in names:
+        if bone == "Chin" or bone.startswith(("Lip_Down", "Lip_Sticky_Down", "Teeth_Down", "Tongue")):
+            if names[parents[index[bone]]] != "Chin":
+                add(bone, axis_rotation("x", jaw), hinge)
+    for side, sign in (("L", 1), ("R", -1)):
+        for bone, part in (("Lip_Up_3_", 1.0), ("Lip_Up_2_", 0.9), ("Lip_Down_2_", 0.9), ("Lip_Sticky_Up_", 0.8),
+                           ("Lip_Sticky_Down_", 0.8), ("Lip_Up_1_", 0.3), ("Lip_Down_1_", 0.3)):
+            if smile:
+                shift = np.array([sign * 0.07, 0.03, 0.1]) * part
+                R, t = move.get(index[bone + side], (np.eye(3), np.zeros(3)))
+                move[index[bone + side]] = (R, t + shift)
+
+    # A bone without its own movement follows the closest parent that has one
+    def find(k):
+        while k >= 0:
+            if k in move:
+                return move[k]
+            k = parents[k]
+        return (np.eye(3), np.zeros(3))
+
+    return [find(k) for k in range(len(parents))]
+
+
+def axis_to_local(ref, scale, limb):
+    """The affine map from game space (bind pose) to a limb's own space, as (matrix, offset)."""
+    origin, R, stretch = ref[limb]
+    A = np.diag([stretch, 1.0, 1.0]) @ R.T * scale
+    return A, -A @ origin
+
+
+def blend_transform(ref, scale, a, b):
+    """Maps coordinates local to limb a into coordinates local to limb b (3x4)."""
+    A, ta = axis_to_local(ref, scale, a)
+    B, tb = axis_to_local(ref, scale, b)
+    M = B @ np.linalg.inv(A)
+    return np.column_stack([M, tb - M @ ta])
+
+
+def bind_limbs(weights, blends):
+    """For every vertex: the limb whose space it is stored in, and the limb or blend that moves it."""
+    base = weights.argmax(1)
+    moved = base.copy()
+    order = np.argsort(-weights, axis=1)[:, :2]
+    for v, (first, second) in enumerate(order):
+        if weights[v, second] <= 0:
+            continue
+        for a, b in ((first, second), (second, first)):
+            if (a, b) in PAIRS:
+                quarter = int(round(4 * weights[v, b] / (weights[v, a] + weights[v, b])))
+                if quarter == 0:
+                    base[v] = moved[v] = a
+                elif quarter == 4:
+                    base[v] = moved[v] = b
+                else:
+                    base[v] = a
+                    key = (int(a), int(b), quarter)
+                    if key not in blends:
+                        blends[key] = len(blends)
+                    moved[v] = FIRST_BLEND + blends[key]
+    return base, moved
 
 
 def decimate(P, U, I, target, drop_below=0):
@@ -313,6 +424,56 @@ def convert(age, settings, rig):
     budget = [max(min(len(m["I"]), 180), settings["triangles"] * w / sum(wanted)) for m, w in zip(meshes, wanted)]
 
     textures, chunks = [], {c: [] for c in CHUNKS}
+    blends = {}
+
+    def emit(chunk, texture, size, P, I, wedge, base, moved):
+        """Writes triangles of game-space-less model positions P into a chunk, in the limbs' own spaces."""
+        normals = to_game(vertex_normals(P, I))
+        game = to_game(P)
+        local = np.zeros_like(game)
+        local_n = np.zeros_like(game)
+        for k in np.unique(base):
+            origin, R, stretch = ref[k]
+            pick = base == k
+            v = (game[pick] - origin) @ R * scale
+            v[:, 0] *= stretch
+            local[pick] = v
+            local_n[pick] = normals[pick] @ R
+        assert np.abs(local).max() < 32000
+
+        blend_of = {v: k for k, v in blends.items()}
+
+        def main_limb(limb):
+            if limb < FIRST_BLEND:
+                return limb
+            a, b, quarter = blend_of[limb - FIRST_BLEND]
+            return b if quarter > 2 else a
+
+        triangles = []
+        for t, uv in zip(I, wedge):
+            uv = uv.copy()
+            # pymeshlab keeps glTF's orientation; whole repeats are dropped, textures wrap
+            uv -= np.floor(uv.min(0))
+            st = np.clip(np.round(uv * size * 32), -32768, 32767).astype(int)
+            corners = []
+            for i in range(3):
+                v = t[i]
+                n = np.clip(np.round(local_n[v] * 127), -127, 127).astype(int)
+                p = np.round(local[v]).astype(int)
+                corners.append((int(moved[v]), int(p[0]), int(p[1]), int(p[2]), int(st[i, 0]), int(st[i, 1]),
+                                int(n[0]), int(n[1]), int(n[2])))
+            limbs = {main_limb(c[0]) for c in corners}
+            # A triangle from one leg or arm to the other would stretch across the body when they move apart
+            crossing = any(limbs & set(left) and limbs & set(right) for left, right in (
+                ((L_THIGH, L_SHIN, L_FOOT), (R_THIGH, R_SHIN, R_FOOT)),
+                ((L_UPPER, L_FORE, L_HAND), (R_UPPER, R_FORE, R_HAND))))
+            if len(set(corners)) == 3 and not crossing:
+                triangles.append(corners)
+        chunks[chunk] += [(texture, b) for b in make_batches(triangles)]
+
+    mouths = [face_pose(names, parents, joints, mouth=m) for m in MOUTHS]
+    eyes = [face_pose(names, parents, joints, eyes=e) for e in EYES]
+
     for m, mesh_budget in zip(meshes, budget):
         tunic = any(s in m["name"] for s in TUNIC)
         cutout = any(s in m["name"] for s in CUTOUT)
@@ -320,8 +481,40 @@ def convert(age, settings, rig):
         texture = len(textures)
         textures.append((size, tunic, cutout, encode_texture(m["image"], size, tunic, cutout)))
 
-        dominant = m["J"][np.arange(len(m["J"])), m["W"].argmax(1)]
-        vertex_limb = limb_of_joint[dominant]
+        weights = np.zeros((len(m["P"]), FIRST_BLEND))
+        for i in range(4):
+            np.add.at(weights, (np.arange(len(m["P"])), limb_of_joint[m["J"][:, i]]), m["W"][:, i])
+        vertex_limb = weights.argmax(1)
+
+        if any(s in m["name"] for s in FACE):
+            # The face is not simplified: its parts have to keep matching each other
+            faces = m["I"]
+            posed = pose_vertices(m, rest)
+
+            def shape(pose):
+                return pose_vertices(dict(m, P=posed), pose)
+
+            def moving(poses):
+                return np.any([np.abs(shape(p) - posed).max(1) > 1e-4 for p in poses], axis=0)
+
+            if "Teeth" in m["name"]:
+                in_mouth = np.ones(len(faces), bool)
+            else:
+                in_mouth = moving(mouths)[faces].any(1)
+            in_eyes = moving(eyes)[faces].any(1) & ~in_mouth
+            corners_uv = m["U"][faces]
+            groups = [("body", ~(in_mouth | in_eyes), posed)]
+            groups += [("eyes_" + e, in_eyes, shape(p)) for e, p in zip(EYES, eyes)]
+            # Teeth only show in an open mouth
+            groups += [("mouth_" + n, in_mouth, shape(p)) for n, p in zip(MOUTHS, mouths)
+                       if "Teeth" not in m["name"] or n != "closed"]
+            for chunk, mask, P in groups:
+                if mask.any():
+                    used, I = np.unique(faces[mask], return_inverse=True)
+                    head = np.full(len(used), HEAD)
+                    emit(chunk, texture, size, P[used], I.reshape(-1, 3), corners_uv[mask], head, head)
+            continue
+
         corner = vertex_limb[m["I"]]
         is_left = (corner == L_HAND).all(1)
         is_right = (corner == R_HAND).all(1)
@@ -335,46 +528,15 @@ def convert(age, settings, rig):
             target = max(min(len(faces), 60), mesh_budget * len(faces) / len(m["I"]))
             P, I, wedge = decimate(source, m["U"], faces, target, 60 if "AlphaMask" in m["name"] else 0)
             used = np.unique(faces)
-            limb = vertex_limb[used][nearest(P, source[used])]
-            normals = to_game(vertex_normals(P, I))
-            game = to_game(P)
+            base, moved = bind_limbs(weights[used][nearest(P, source[used])], blends)
+            emit(chunk, texture, size, P, I, wedge, base, moved)
 
-            local = np.zeros_like(game)
-            local_n = np.zeros_like(game)
-            for k in np.unique(limb):
-                origin, R, stretch = ref[k]
-                pick = limb == k
-                v = (game[pick] - origin) @ R * scale
-                v[:, 0] *= stretch
-                local[pick] = v
-                local_n[pick] = normals[pick] @ R
-            assert np.abs(local).max() < 32000
-
-            triangles = []
-            for t, uv in zip(I, wedge):
-                uv = uv.copy()
-                # pymeshlab keeps glTF's orientation; whole repeats are dropped, textures wrap
-                uv -= np.floor(uv.min(0))
-                st = np.clip(np.round(uv * size * 32), -32768, 32767).astype(int)
-                corners = []
-                for i in range(3):
-                    v = t[i]
-                    n = np.clip(np.round(local_n[v] * 127), -127, 127).astype(int)
-                    p = np.round(local[v]).astype(int)
-                    corners.append((int(limb[v]), int(p[0]), int(p[1]), int(p[2]), int(st[i, 0]), int(st[i, 1]),
-                                    int(n[0]), int(n[1]), int(n[2])))
-                limbs = {c[0] for c in corners}
-                # A triangle from one leg or arm to the other would stretch across the body when they move apart
-                crossing = any(limbs & set(left) and limbs & set(right) for left, right in (
-                    ((L_THIGH, L_SHIN, L_FOOT), (R_THIGH, R_SHIN, R_FOOT)),
-                    ((L_UPPER, L_FORE, L_HAND), (R_UPPER, R_FORE, R_HAND))))
-                if len(set(corners)) == 3 and not crossing:
-                    triangles.append(corners)
-            chunks[chunk] += [(texture, b) for b in make_batches(triangles)]
-
-    out = bytearray(b"RLNK" + struct.pack("<II", 1, len(textures)))
+    out = bytearray(b"RLNK" + struct.pack("<II", 2, len(textures)))
     for size, tunic, cutout, pixels in textures:
         out += struct.pack("<HHBB", size, size, tunic, cutout) + pixels
+    out += struct.pack("<I", len(blends))
+    for a, b, quarter in blends:
+        out += struct.pack("<BBBB", a, b, quarter, 0) + blend_transform(ref, scale, a, b).astype("<f4").tobytes()
     for chunk in CHUNKS:
         out += struct.pack("<I", len(chunks[chunk]))
         for texture, (verts, tris) in chunks[chunk]:
@@ -393,7 +555,7 @@ def convert(age, settings, rig):
                 out += struct.pack("<BBB", *t)
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"{age}.rlnk").write_bytes(out)
-    print(age, "textures", len(textures), "bytes", len(out),
+    print(age, "textures", len(textures), "blends", len(blends), "bytes", len(out),
           {c: sum(len(b[1][1]) for b in chunks[c]) for c in CHUNKS})
 
 

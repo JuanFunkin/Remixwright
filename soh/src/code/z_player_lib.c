@@ -1102,7 +1102,7 @@ void Player_DrawImpl(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dL
     SkelAnime_DrawFlexLod(play, skeleton, jointTable, dListCount, drawOverride, drawPost, data, lod);
 
     if (remixModel) {
-        RemixLinkModel_End(play);
+        RemixLinkModel_End(play, eyeIndex, mouthIndex);
     }
 
     if (!GameInteractor_InvisibleLinkActive() &&
@@ -1113,7 +1113,8 @@ void Player_DrawImpl(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dL
         if (LINK_IS_ADULT) {
             s32 strengthUpgrade = CUR_UPG_VALUE(UPG_STRENGTH);
 
-            if (strengthUpgrade >= 2) { // silver or gold gauntlets
+            // The original gauntlets and bracelet do not fit the recreated arms
+            if (strengthUpgrade >= 2 && !remixModel) { // silver or gold gauntlets
                 gDPPipeSync(POLY_OPA_DISP++);
 
                 color = &sGauntletColors[strengthUpgrade - 2];
@@ -1145,7 +1146,7 @@ void Player_DrawImpl(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dL
                 gSPDisplayList(POLY_OPA_DISP++, bootDLists[1]);
             }
         } else {
-            if (Player_GetStrength() > PLAYER_STR_NONE) {
+            if (Player_GetStrength() > PLAYER_STR_NONE && !remixModel) {
                 gSPDisplayList(POLY_OPA_DISP++, gLinkChildGoronBraceletDL);
             }
         }
