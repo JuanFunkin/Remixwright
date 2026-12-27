@@ -21,9 +21,11 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE.parent.parent / "soh/assets/custom/remix/link"
 
 # scale: game units per model unit, fitted to the shoulders and legs of each skeleton
+# keep: share of the triangles kept, by material. Clothes and skin are not simplified at all: they are layers on top of
+# each other, and any change opens holes or lets one show through the other
 AGES = {
-    "adult": dict(file="adult_link.glb", scale=310.0, triangles=34000),
-    "child": dict(file="young_link.glb", scale=270.0, triangles=30000),
+    "adult": dict(file="adult_link.glb", scale=310.0, keep={"Hairs": 0.3, "Boots": 0.65, "Glove": 0.65, "Leather": 0.65}),
+    "child": dict(file="young_link.glb", scale=270.0, keep={"Hairs": 0.55, "ShoulderBelt": 0.65}),
 }
 # The game draws its own sword, shield and items
 SKIP = ("Weapon",)
@@ -299,21 +301,21 @@ def bind_limbs(weights, blends):
             continue
         for a, b in ((first, second), (second, first)):
             if (a, b) in PAIRS:
-                quarter = int(round(4 * weights[v, b] / (weights[v, a] + weights[v, b])))
-                if quarter == 0:
+                share = int(round(8 * weights[v, b] / (weights[v, a] + weights[v, b])))
+                if share == 0:
                     base[v] = moved[v] = a
-                elif quarter == 4:
+                elif share == 8:
                     base[v] = moved[v] = b
                 else:
                     base[v] = a
-                    key = (int(a), int(b), quarter)
+                    key = (int(a), int(b), share)
                     if key not in blends:
                         blends[key] = len(blends)
                     moved[v] = FIRST_BLEND + blends[key]
     return base, moved
 
 
-def decimate(P, U, I, target, drop_below=0):
+def decimate(P, U, I, target):
     """Quadric decimation keeping texture coordinates. Returns positions and, per triangle, corner uvs."""
     used, I = np.unique(I, return_inverse=True)
     I = I.reshape(-1, 3)
@@ -322,9 +324,6 @@ def decimate(P, U, I, target, drop_below=0):
     ms.add_mesh(pymeshlab.Mesh(vertex_matrix=P, face_matrix=I, v_tex_coords_matrix=U))
     ms.compute_texcoord_transfer_vertex_to_wedge()
     ms.meshing_merge_close_vertices(threshold=pymeshlab.PercentageValue(0.001))
-    if drop_below:
-        # Loose stitches turn into spikes once simplified
-        ms.meshing_remove_connected_component_by_face_number(mincomponentsize=drop_below)
     if ms.current_mesh().face_number() > target:
         # No boundary preservation: with it, meshes full of seams do not simplify at all
         ms.meshing_decimation_quadric_edge_collapse_with_texture(
@@ -417,12 +416,6 @@ def convert(age, settings, rig):
     posed_joints = np.array([rest[k][0] @ joints[k] + rest[k][1] for k in range(len(joints))])
     ref = reference_pose(rig, age, names, posed_joints, scale)
 
-    total = sum(len(m["I"]) for m in meshes)
-    # Faces and hands keep more detail than their share, hair less
-    weight = {"Hairs": 0.8, "Face": 2.2, "Eye": 2.5, "Hand": 2.0, "Skin": 1.6, "Vest": 2.0, "Angin": 2.0, "Cloth": 2.0}
-    wanted = [len(m["I"]) * next((w for k, w in weight.items() if k in m["name"]), 1.0) for m in meshes]
-    budget = [max(min(len(m["I"]), 180), settings["triangles"] * w / sum(wanted)) for m, w in zip(meshes, wanted)]
-
     textures, chunks = [], {c: [] for c in CHUNKS}
     blends = {}
 
@@ -446,8 +439,8 @@ def convert(age, settings, rig):
         def main_limb(limb):
             if limb < FIRST_BLEND:
                 return limb
-            a, b, quarter = blend_of[limb - FIRST_BLEND]
-            return b if quarter > 2 else a
+            a, b, share = blend_of[limb - FIRST_BLEND]
+            return b if share > 4 else a
 
         triangles = []
         for t, uv in zip(I, wedge):
@@ -474,7 +467,8 @@ def convert(age, settings, rig):
     mouths = [face_pose(names, parents, joints, mouth=m) for m in MOUTHS]
     eyes = [face_pose(names, parents, joints, eyes=e) for e in EYES]
 
-    for m, mesh_budget in zip(meshes, budget):
+    for m in meshes:
+        keep = next((share for k, share in settings["keep"].items() if k in m["name"]), 1.0)
         tunic = any(s in m["name"] for s in TUNIC)
         cutout = any(s in m["name"] for s in CUTOUT)
         size = 256 if any(s in m["name"] for s in BIG_TEXTURE) else 128
@@ -503,16 +497,22 @@ def convert(age, settings, rig):
                 in_mouth = moving(mouths)[faces].any(1)
             in_eyes = moving(eyes)[faces].any(1) & ~in_mouth
             corners_uv = m["U"][faces]
-            groups = [("body", ~(in_mouth | in_eyes), posed)]
-            groups += [("eyes_" + e, in_eyes, shape(p)) for e, p in zip(EYES, eyes)]
+            # What does not move with the expression includes the neck and chest skin, which has to follow the body
+            still = ~(in_mouth | in_eyes)
+            if still.any():
+                used, I = np.unique(faces[still], return_inverse=True)
+                base, moved = bind_limbs(weights[used], blends)
+                emit("body", texture, size, posed[used], I.reshape(-1, 3), corners_uv[still], base, moved)
+            groups = [("eyes_" + e, in_eyes, shape(p)) for e, p in zip(EYES, eyes)]
             # Teeth only show in an open mouth
             groups += [("mouth_" + n, in_mouth, shape(p)) for n, p in zip(MOUTHS, mouths)
                        if "Teeth" not in m["name"] or n != "closed"]
             for chunk, mask, P in groups:
                 if mask.any():
                     used, I = np.unique(faces[mask], return_inverse=True)
-                    head = np.full(len(used), HEAD)
-                    emit(chunk, texture, size, P[used], I.reshape(-1, 3), corners_uv[mask], head, head)
+                    # The throat moves with the chin but has to stay joined to the neck
+                    base, moved = bind_limbs(weights[used], blends)
+                    emit(chunk, texture, size, P[used], I.reshape(-1, 3), corners_uv[mask], base, moved)
             continue
 
         corner = vertex_limb[m["I"]]
@@ -525,18 +525,21 @@ def convert(age, settings, rig):
                 continue
             source = pose_vertices(m, transforms)
             faces = m["I"][mask]
-            target = max(min(len(faces), 60), mesh_budget * len(faces) / len(m["I"]))
-            P, I, wedge = decimate(source, m["U"], faces, target, 60 if "AlphaMask" in m["name"] else 0)
-            used = np.unique(faces)
-            base, moved = bind_limbs(weights[used][nearest(P, source[used])], blends)
+            used, I = np.unique(faces, return_inverse=True)
+            if keep < 1.0:
+                P, I, wedge = decimate(source, m["U"], faces, max(min(len(faces), 60), keep * len(faces)))
+                near = weights[used][nearest(P, source[used])]
+            else:
+                P, I, wedge, near = source[used], I.reshape(-1, 3), m["U"][faces], weights[used]
+            base, moved = bind_limbs(near, blends)
             emit(chunk, texture, size, P, I, wedge, base, moved)
 
-    out = bytearray(b"RLNK" + struct.pack("<II", 2, len(textures)))
+    out = bytearray(b"RLNK" + struct.pack("<II", 3, len(textures)))
     for size, tunic, cutout, pixels in textures:
         out += struct.pack("<HHBB", size, size, tunic, cutout) + pixels
     out += struct.pack("<I", len(blends))
-    for a, b, quarter in blends:
-        out += struct.pack("<BBBB", a, b, quarter, 0) + blend_transform(ref, scale, a, b).astype("<f4").tobytes()
+    for a, b, share in blends:
+        out += struct.pack("<BBBB", a, b, share, 0) + blend_transform(ref, scale, a, b).astype("<f4").tobytes()
     for chunk in CHUNKS:
         out += struct.pack("<I", len(chunks[chunk]))
         for texture, (verts, tris) in chunks[chunk]:

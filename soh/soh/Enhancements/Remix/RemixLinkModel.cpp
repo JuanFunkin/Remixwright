@@ -261,7 +261,7 @@ bool ReadChunk(Reader& reader, Model& model, int chunk) {
 bool ReadModel(const char* data, size_t size, Model& model) {
     Reader reader(data, size);
     const uint8_t* magic = reader.Take(4);
-    if (magic == nullptr || std::memcmp(magic, "RLNK", 4) != 0 || reader.Word() != 2) {
+    if (magic == nullptr || std::memcmp(magic, "RLNK", 4) != 0 || reader.Word() != 3) {
         return false;
     }
 
@@ -292,7 +292,7 @@ bool ReadModel(const char* data, size_t size, Model& model) {
     for (Blend& blend : model.blends) {
         blend.a = reader.Byte();
         blend.b = reader.Byte();
-        blend.t = reader.Byte() / 4.0f;
+        blend.t = reader.Byte() / 8.0f;
         reader.Byte();
         if (blend.a >= kLimbCount || blend.b >= kLimbCount) {
             return false;
