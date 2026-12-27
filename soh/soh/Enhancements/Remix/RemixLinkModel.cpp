@@ -16,6 +16,7 @@
 
 #include "soh/OTRGlobals.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
+#include "soh/frame_interpolation.h"
 
 extern "C" {
 #include "z64.h"
