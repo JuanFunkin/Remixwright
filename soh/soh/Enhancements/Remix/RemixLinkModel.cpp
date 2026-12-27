@@ -202,10 +202,10 @@ bool ReadChunk(Reader& reader, Model& model, int chunk) {
 
         size_t first = 0;
         for (const Run& run : batch.runs) {
-            uint32_t address = (kMatrixSegment << 24) | (run.limb * sizeof(Mtx)) | 1;
+            uint32_t address = (kMatrixSegment << 24) | (run.limb * static_cast<uint32_t>(sizeof(Mtx))) | 1;
             gSPMatrix(g++, reinterpret_cast<Mtx*>(static_cast<uintptr_t>(address)),
                       G_MTX_LOAD | G_MTX_NOPUSH | G_MTX_MODELVIEW);
-            gSPVertex(g++, reinterpret_cast<uintptr_t>(&vertices[batch.firstVertex + first]), run.count, first);
+            gSPVertex(g++, reinterpret_cast<uintptr_t>(&vertices[batch.firstVertex + first]), run.count, static_cast<int>(first));
             first += run.count;
         }
 
@@ -340,7 +340,7 @@ s32 OverrideLimb(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s*
 void PostLimb(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* rot, void* data) {
     // Before the original callback, which is free to move the matrix around
     if (limbIndex >= 1 && limbIndex < PLAYER_LIMB_MAX) {
-        MATRIX_TOMTX(&sMatrices[limbIndex - 1]);
+        Matrix_ToMtx(&sMatrices[limbIndex - 1], const_cast<char*>(__FILE__), __LINE__);
     }
     if (sPost != nullptr) {
         sPost(play, limbIndex, dList, rot, data);
