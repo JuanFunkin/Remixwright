@@ -1636,6 +1636,8 @@ void Play_Draw(PlayState* play) {
 
 Play_Draw_skip:
 
+    RemixPauseMenu_DrawWorld(play);
+
     if (play->view.unk_124 != 0) {
         Camera_Update(GET_ACTIVE_CAM(play));
         func_800AB944(&play->view);

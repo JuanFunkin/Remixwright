@@ -1,4 +1,5 @@
-﻿#include "SohMenu.h"
+﻿#include "soh/Enhancements/Remix/RemixRigExport.h"
+#include "SohMenu.h"
 #include <soh/Enhancements/enhancementTypes.h>
 #include "soh/Enhancements/SwitchAge.h"
 #include "soh/Enhancements/AdultMasks.h"
@@ -223,12 +224,18 @@ void SohMenu::AddMenuEnhancements() {
         AddWidget(remix, "Remake Pause Menu", WIDGET_CVAR_CHECKBOX)
             .CVar(CVAR_ENHANCEMENT("RemixPauseMenu"))
             .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-                "START opens a pause menu in the style of the remake. The original screen stays on its Map tab."));
+                "START opens a pause menu in the style of the remake, maps included. Off: the original pause screen."));
+        AddWidget(remix, "Export Link Rig", WIDGET_BUTTON)
+            .Callback([](WidgetInfo& info) { RemixRigExport_Write(); })
+            .Options(ButtonOptions()
+                         .Tooltip("Writes link_rig.json next to the game: the joints of both Links as numbers, to fit "
+                                  "a new model onto them.")
+                         .Size(UIWidgets::Sizes::Inline));
         AddWidget(remix, "2.5D Camera", WIDGET_CVAR_CHECKBOX)
             .CVar(CVAR_ENHANCEMENT("Remix25D.Enabled"))
             .Options(CheckboxOptions().Tooltip(
                 "Play with a tilted top-down view, like A Link Between Worlds. The mouse or the right stick turn the "
-                "camera. While aiming they point the shot, also up and down."));
+                "camera. While aiming they point the shot, also up and down, and the camera holds still."));
         AddWidget(remix, "2.5D Angle: %d", WIDGET_CVAR_SLIDER_INT)
             .CVar(CVAR_ENHANCEMENT("Remix25D.Angle"))
             .Options(IntSliderOptions().Min(35).Max(75).DefaultValue(55));

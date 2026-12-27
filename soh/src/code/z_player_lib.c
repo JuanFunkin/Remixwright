@@ -2099,6 +2099,9 @@ void Pause_DrawTriforceSpot(PlayState* play, s32 showLightColumn) {
     rotation += 0x03E8;
 }
 
+// Behind Link on the pause screen: black, unless the Remix menu asks for the colour of its own panel
+static u16 sPauseLinkBackground = GPACK_RGBA5551(0, 0, 0, 1);
+
 void Player_DrawPauseImpl(PlayState* play, void* gameplayKeep, void* linkObject, SkelAnime* skelAnime, Vec3f* pos,
                           Vec3s* rot, f32 scale, s32 sword, s32 tunic, s32 shield, s32 boots, s32 width, s32 height,
                           Vec3f* eye, Vec3f* at, f32 fovy, void* colorFrameBuffer, void* depthFrameBuffer) {
@@ -2165,7 +2168,7 @@ void Player_DrawPauseImpl(PlayState* play, void* gameplayKeep, void* linkObject,
     gDPSetColorImage(POLY_OPA_DISP++, G_IM_FMT_RGBA, G_IM_SIZ_16b, width, colorFrameBuffer);
     gDPSetCycleType(POLY_OPA_DISP++, G_CYC_FILL);
     gDPSetRenderMode(POLY_OPA_DISP++, G_RM_NOOP, G_RM_NOOP2);
-    gDPSetFillColor(POLY_OPA_DISP++, (GPACK_RGBA5551(0, 0, 0, 1) << 16) | GPACK_RGBA5551(0, 0, 0, 1));
+    gDPSetFillColor(POLY_OPA_DISP++, ((u32)sPauseLinkBackground << 16) | sPauseLinkBackground);
     gDPFillRectangle(POLY_OPA_DISP++, 0, 0, width - 1, height - 1);
 
     gDPPipeSync(POLY_OPA_DISP++);
@@ -2317,4 +2320,79 @@ void Player_DrawPause(PlayState* play, u8* segment, SkelAnime* skelAnime, Vec3f*
                          boots, PAUSE_EQUIP_PLAYER_WIDTH, PAUSE_EQUIP_PLAYER_HEIGHT, &eye, &at, 60.0f,
                          play->state.gfxCtx->curFrameBuffer,
                          play->state.gfxCtx->curFrameBuffer + (PAUSE_EQUIP_PLAYER_WIDTH * PAUSE_EQUIP_PLAYER_HEIGHT));
+}
+
+// Remix: Link for the Equipment tab of the remake style menu, wearing what is equipped and breathing in his idle
+// animation. It is rendered to a framebuffer of its own that the menu then shows. `segment` needs 0x20000 bytes,
+// `skelAnime` must come from func_80091738, `frame` is the frame of the idle animation and `yaw` turns him around.
+void Player_DrawRemixPause(PlayState* play, u8* segment, SkelAnime* skelAnime, s32 frameBuffer, s32 frame, s16 yaw,
+                           s32 width, s32 height) {
+    Vec3f eye = { 0.0f, 0.0f, -400.0f };
+    Vec3f at = { 0.0f, 0.0f, 0.0f };
+    Vec3f pos;
+    Vec3s rot;
+    f32 scale;
+    void* anim;
+    LinkAnimationHeader* header;
+    // Where the pause screen puts an animated Link moves 25 to the side when that enhancement is on
+    f32 shift = CVarGetInteger(CVAR_ENHANCEMENT("PauseMenuAnimatedLink"), 0) && (LINK_AGE_IN_YEARS == YEARS_ADULT)
+                    ? 25.0f
+                    : 0.0f;
+
+    if (LINK_AGE_IN_YEARS == YEARS_CHILD) {
+        pos.x = 2.0f;
+        pos.y = -130.0f;
+        pos.z = -150.0f;
+        scale = 0.046f;
+        at.y = 60.0f;
+    } else if (CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) != EQUIP_VALUE_SWORD_MASTER) {
+        pos.x = shift;
+        pos.y = -228.0f;
+        pos.z = 60.0f;
+        scale = 0.056f;
+    } else {
+        pos.x = shift - 5.0f;
+        pos.y = -180.0f;
+        pos.z = -40.0f;
+        scale = 0.047f;
+    }
+
+    if (CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) >= EQUIP_VALUE_SWORD_BIGGORON) {
+        anim = gPlayerAnim_link_fighter_wait_long;
+    } else if (CUR_EQUIP_VALUE(EQUIP_TYPE_SHIELD) == 0) {
+        anim = gPlayerAnim_link_normal_wait_free;
+    } else {
+        anim = gPlayerAnim_link_normal_wait;
+    }
+
+    // The frame is copied straight into the joint table: the game is frozen and its animation queue is not running
+    header = ResourceMgr_OTRSigCheck(anim) ? (LinkAnimationHeader*)ResourceMgr_LoadAnimByName(anim) : anim;
+    if ((header == NULL) || (header->segment == NULL)) {
+        return;
+    }
+    frame %= Animation_GetLastFrame(anim) + 1;
+    memcpy(skelAnime->jointTable,
+           (u8*)header->segment + (sizeof(Vec3s) * skelAnime->limbCount + 2) * frame,
+           sizeof(Vec3s) * skelAnime->limbCount + 2);
+
+    gSegments[4] = VIRTUAL_TO_PHYSICAL(segment + 0x3800);
+    gSegments[6] = VIRTUAL_TO_PHYSICAL(segment + 0x8800);
+
+    rot.x = rot.z = 0;
+    rot.y = 32300 + yaw;
+
+    OPEN_DISPS(play->state.gfxCtx);
+    gsSPSetFB(WORK_DISP++, frameBuffer);
+
+    sPauseLinkBackground = GPACK_RGBA5551(16, 8, 8, 1);
+    Player_DrawPauseImpl(play, segment + 0x3800, segment + 0x8800, skelAnime, &pos, &rot, scale,
+                         SWORD_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD)),
+                         TUNIC_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC)),
+                         SHIELD_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_SHIELD)),
+                         BOOTS_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_BOOTS)), width, height, &eye, &at, 60.0f,
+                         play->state.gfxCtx->curFrameBuffer, play->state.gfxCtx->curFrameBuffer + (width * height));
+    sPauseLinkBackground = GPACK_RGBA5551(0, 0, 0, 1);
+
+    gsSPResetFB(WORK_DISP++);
+    CLOSE_DISPS(play->state.gfxCtx);
 }

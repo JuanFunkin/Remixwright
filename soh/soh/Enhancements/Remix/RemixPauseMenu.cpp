@@ -1,6 +1,7 @@
 #include "RemixPauseMenu.h"
 #include "RemixFileSelect.h"
 #include "RemixItemSelector.h"
+#include "RemixMapView.h"
 #include "RemixUi.h"
 
 #include <algorithm>
@@ -15,6 +16,10 @@
 #include <ship/Context.h>
 #include <ship/window/Window.h>
 #include <ship/window/gui/Gui.h>
+#include <libultraship/bridge/gfxbridge.h>
+#include <fast/Fast3dWindow.h>
+#include <fast/interpreter.h>
+#include <fast/backends/gfx_rendering_api.h>
 
 #include "soh/cvar_prefixes.h"
 #include "soh/util.h"
@@ -28,6 +33,9 @@ extern "C" {
 #include "z64item.h"
 extern PlayState* gPlayState;
 extern u8 gEquipAgeReqs[][4];
+u32 func_80091738(PlayState* play, u8* segment, SkelAnime* skelAnime);
+void Player_DrawRemixPause(PlayState* play, u8* segment, SkelAnime* skelAnime, s32 frameBuffer, s32 frame, s16 yaw,
+                           s32 width, s32 height);
 }
 
 namespace {
@@ -50,7 +58,6 @@ enum CellKind {
     CELL_SKULL,
     CELL_HEART,
     CELL_SYSTEM, // a: system entry
-    CELL_OPEN_MAP,
 };
 
 // One thing the cursor can stand on. Positions are those of a 1600 x 900 screen, by the centre.
@@ -63,7 +70,6 @@ struct Cell {
 };
 
 bool sOpen = false;
-bool sClassicMap = false;
 int sTab = TAB_INVENTORY;
 int sCursor[TAB_COUNT] = {};
 int sCollectionPage = 0;
@@ -72,6 +78,57 @@ bool sConfirmYes = false;
 int sHoldFrames = 0;
 std::string sNotice;
 int sNoticeFrames = 0;
+
+// ---- Animation ----
+// Times are those of ImGui::GetTime, so everything moves at the frame rate of the screen, not at that of the game
+
+double sOpenedAt = 0;   // when the menu came up
+double sClosedAt = -10; // when it was closed: it fades away for a moment after that
+double sTabAt = 0;      // when the tab changed
+double sMoveAt = 0;     // when the cursor moved
+double sChoseAt = -10;  // when A did something
+int sTabFrom = 1;       // side the new tab comes in from
+float sFlagX = -1;      // where the red flag of the tabs is, on its way to the tab
+float sGlide[4];        // the white frame of the cursor, on its way to the slot: x, y, w, h
+bool sGlideSet = false;
+
+const float kCloseTime = 0.16f;
+
+// ---- Link on the Equipment tab ----
+
+// The picture has the proportions of the oval it is shown in
+const int kLinkWidth = 196;
+const int kLinkHeight = 252;
+int sLinkBuffer = -1;
+bool sLinkReady = false;
+float sLinkFrame = 0;
+s16 sLinkYaw = 0;
+alignas(16) u8 sLinkMemory[0x20000];
+
+float Since(double when) {
+    return static_cast<float>(ImGui::GetTime() - when);
+}
+
+// 0 to 1 over `time` seconds, fast at first
+float Ease(double since, float time) {
+    const float t = std::clamp(Since(since) / time, 0.0f, 1.0f);
+    return 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+}
+
+// The same, going a little past the end and coming back
+float Bounce(double since, float time) {
+    const float t = std::clamp(Since(since) / time, 0.0f, 1.0f) - 1.0f;
+    return 1.0f + t * t * (2.7f * t + 1.7f);
+}
+
+float Wave(float speed, float phase = 0.0f) {
+    return std::sin(static_cast<float>(ImGui::GetTime()) * speed + phase);
+}
+
+// Fraction of the way to a target to cover this frame
+float Follow(float speed) {
+    return 1.0f - std::exp(-ImGui::GetIO().DeltaTime * speed);
+}
 
 void Sfx(u16 id) {
     Audio_PlaySfxGeneral(id, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
@@ -84,6 +141,7 @@ void Notice(const std::string& text) {
 }
 
 void Close(PlayState* play) {
+    sClosedAt = ImGui::GetTime();
     sOpen = false;
     sConfirm = -1;
     Audio_SetVolScale(0, 0x7F, 0x7F, 10);
@@ -378,9 +436,6 @@ std::vector<Cell> Cells() {
             }
             break;
         }
-        case TAB_MAP:
-            add(CELL_OPEN_MAP, 800, 700, 380, 76, SQUARE);
-            break;
         default:
             break;
     }
@@ -609,10 +664,6 @@ void Choose(PlayState* play, const Cell& cell) {
                 sConfirmYes = cell.a == SYS_SAVE;
             }
             break;
-        case CELL_OPEN_MAP:
-            sClassicMap = true;
-            Close(play);
-            break;
         default:
             break;
     }
@@ -726,7 +777,7 @@ int ShapePoints(const Canvas& c, const Cell& cell, float grow, ImVec2* out) {
     return n;
 }
 
-void DrawSlot(const Canvas& c, const Cell& cell, bool cursor, bool gold) {
+void DrawSlot(const Canvas& c, const Cell& cell, bool gold) {
     ImVec2 points[12];
     int n = ShapePoints(c, cell, 0, points);
     // The arrow outline is not convex, the others are
@@ -737,14 +788,36 @@ void DrawSlot(const Canvas& c, const Cell& cell, bool cursor, bool gold) {
         c.dl->AddConvexPolyFilled(points, n, fill);
     }
     c.dl->AddPolyline(points, n, IM_COL32(92, 70, 44, 255), ImDrawFlags_Closed, 3 * c.u);
-    if (cursor) {
-        // White frame with a soft glow
-        for (int i = 3; i >= 1; i--) {
-            n = ShapePoints(c, cell, 2.0f + i * 2.5f, points);
-            c.dl->AddPolyline(points, n, IM_COL32(200, 225, 255, 60 / i), ImDrawFlags_Closed, 5 * c.u);
-        }
-        n = ShapePoints(c, cell, 2, points);
-        c.dl->AddPolyline(points, n, kWhite, ImDrawFlags_Closed, 4 * c.u);
+}
+
+// The white frame with its glow: it slides to the slot under the cursor and breathes
+void DrawCursorFrame(const Canvas& c, const Cell& target) {
+    const float goal[4] = { target.x, target.y, target.w, target.h };
+    for (int i = 0; i < 4; i++) {
+        sGlide[i] = sGlideSet ? sGlide[i] + (goal[i] - sGlide[i]) * Follow(20.0f) : goal[i];
+    }
+    sGlideSet = true;
+    Cell cell = target;
+    cell.x = sGlide[0];
+    cell.y = sGlide[1];
+    cell.w = sGlide[2];
+    cell.h = sGlide[3];
+    const float breath = 0.5f + 0.5f * Wave(5.0f);
+    ImVec2 points[12];
+    int n;
+    for (int i = 3; i >= 1; i--) {
+        n = ShapePoints(c, cell, 2.0f + i * (2.0f + breath * 2.0f), points);
+        c.dl->AddPolyline(points, n, IM_COL32(200, 225, 255, static_cast<int>((40 + 50 * breath) / i)),
+                          ImDrawFlags_Closed, 5 * c.u);
+    }
+    n = ShapePoints(c, cell, 2 + breath * 2, points);
+    c.dl->AddPolyline(points, n, kWhite, ImDrawFlags_Closed, 4 * c.u);
+    // A ring runs out of the slot when A does something
+    const float t = Since(sChoseAt) / 0.35f;
+    if (t < 1.0f) {
+        n = ShapePoints(c, cell, 4 + t * 34, points);
+        c.dl->AddPolyline(points, n, IM_COL32(255, 232, 150, static_cast<int>(220 * (1.0f - t))), ImDrawFlags_Closed,
+                          6 * c.u);
     }
 }
 
@@ -826,14 +899,19 @@ bool Worn(const Cell& cell) {
 void DrawCells(const Canvas& c, const std::vector<Cell>& cells) {
     const int cursor = Cursor(cells);
     for (int i = 0; i < static_cast<int>(cells.size()); i++) {
-        const Cell& cell = cells[i];
+        Cell cell = cells[i];
         const bool here = i == cursor;
-        DrawSlot(c, cell, here, Worn(cell) || (here && cell.kind != CELL_EQUIP && cell.kind != CELL_MASK));
+        // The slots arrive one after another, and the chosen one swells
+        const float in = Bounce(sTabAt + 0.006 * i, 0.24f);
+        const float pop = here ? 1.0f + 0.07f * Bounce(sMoveAt, 0.22f) : 1.0f;
+        cell.w *= (0.7f + 0.3f * in) * pop;
+        cell.h *= (0.7f + 0.3f * in) * pop;
+        DrawSlot(c, cell, Worn(cell) || (here && cell.kind != CELL_EQUIP && cell.kind != CELL_MASK));
         float size = std::min(cell.w, cell.h) * 0.8f;
         if (cell.shape == FLAT_HEX && cell.kind == CELL_ITEM && cell.h < 80) {
             size = cell.h * 0.95f;
         }
-        Picture(c, cell, cell.x, cell.y, size);
+        Picture(c, cell, cell.x, cell.y + (here ? Wave(4.0f) * 3.0f : 0.0f), size);
         if (cell.kind == CELL_ITEM) {
             const int item = ItemInSlot(cell.a);
             if (item == ITEM_STICK || item == ITEM_NUT || item == ITEM_BOMB || item == ITEM_BOW ||
@@ -847,6 +925,27 @@ void DrawCells(const Canvas& c, const std::vector<Cell>& cells) {
                        std::to_string(gSaveContext.inventory.gsTokens));
         }
     }
+    if (!cells.empty()) {
+        DrawCursorFrame(c, cells[cursor]);
+    }
+}
+
+// The words fade in when the cursor moves
+void FadeIn(const Canvas& c, int fromVertex, float amount) {
+    for (int i = fromVertex; i < c.dl->VtxBuffer.Size; i++) {
+        ImU32& color = c.dl->VtxBuffer[i].col;
+        const ImU32 alpha = static_cast<ImU32>(((color >> IM_COL32_A_SHIFT) & 0xFF) * amount);
+        color = (color & ~IM_COL32_A_MASK) | (alpha << IM_COL32_A_SHIFT);
+    }
+}
+
+// Moves what was drawn since `fromVertex`, in layout units, and fades it
+void Slide(const Canvas& c, int fromVertex, float x, float y, float amount) {
+    for (int i = fromVertex; i < c.dl->VtxBuffer.Size; i++) {
+        c.dl->VtxBuffer[i].pos.x += x * c.u;
+        c.dl->VtxBuffer[i].pos.y += y * c.u;
+    }
+    FadeIn(c, fromVertex, amount);
 }
 
 // The line with curled ends under a name
@@ -859,8 +958,11 @@ void Ornament(const Canvas& c, float cx, float y, float half) {
 
 // Name, ornament, text and tag of the thing under the cursor, in a column centred on cx
 void DrawWords(const Canvas& c, const Info& info, float cx, float y, float width) {
+    const int from = c.dl->VtxBuffer.Size;
+    const float in = Ease(sMoveAt, 0.22f);
     if (!info.owned) {
         c.Centered(34, cx, y, kFaded, "???");
+        Slide(c, from, 0, (1.0f - in) * 14.0f, in);
         return;
     }
     c.Centered(46, cx, y, kCream, info.name);
@@ -874,6 +976,43 @@ void DrawWords(const Canvas& c, const Info& info, float cx, float y, float width
                                 c.P(cx + half - 16, ty + 22), c.P(cx - half + 16, ty + 22), c.P(cx - half, ty) };
         c.dl->AddConvexPolyFilled(tag, 6, IM_COL32(86, 64, 36, 240));
         c.Centered(26, cx, ty, kCream, info.tag);
+    }
+    Slide(c, from, 0, (1.0f - in) * 14.0f, in);
+}
+
+// Light behind the thing shown large: two rings and slowly turning rays
+void Halo(const Canvas& c, float x, float y, float radius) {
+    const float turn = static_cast<float>(ImGui::GetTime()) * 0.25f;
+    const ImVec2 centre = c.P(x, y);
+    for (int i = 0; i < 10; i++) {
+        const float a = turn + i * 0.6283185f;
+        const float reach = radius * (1.15f + 0.12f * Wave(1.7f, static_cast<float>(i)));
+        const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
+        c.dl->PrimReserve(3, 3);
+        const ImDrawIdx first = static_cast<ImDrawIdx>(c.dl->_VtxCurrentIdx);
+        for (ImDrawIdx k = 0; k < 3; k++) {
+            c.dl->PrimWriteIdx(first + k);
+        }
+        c.dl->PrimWriteVtx(centre, uv, IM_COL32(255, 225, 160, 34));
+        c.dl->PrimWriteVtx(c.P(x + std::cos(a - 0.11f) * reach, y + std::sin(a - 0.11f) * reach), uv,
+                           IM_COL32(255, 225, 160, 0));
+        c.dl->PrimWriteVtx(c.P(x + std::cos(a + 0.11f) * reach, y + std::sin(a + 0.11f) * reach), uv,
+                           IM_COL32(255, 225, 160, 0));
+    }
+    c.dl->AddCircleFilled(centre, radius * 0.86f * c.u, IM_COL32(255, 225, 160, 14), 48);
+    c.dl->AddCircleFilled(centre, radius * 0.58f * c.u, IM_COL32(255, 225, 160, 16), 48);
+}
+
+// Specks of light rising slowly through the dark parts
+void Motes(const Canvas& c, float x0, float x1, int count) {
+    const float time = static_cast<float>(ImGui::GetTime());
+    for (int i = 0; i < count; i++) {
+        const float life = std::fmod(time * (0.035f + 0.004f * (i % 7)) + i * 0.6180339f, 1.0f);
+        const float x = x0 + std::fmod(i * 137.5f, x1 - x0) + std::sin(time * 0.7f + i) * 14.0f;
+        const float y = 900.0f - life * 800.0f;
+        const float shine = std::sin(life * 3.14159f) * (0.6f + 0.4f * std::sin(time * 3.0f + i * 2.0f));
+        c.dl->AddCircleFilled(c.P(x, y), (2.0f + i % 3) * c.u,
+                              IM_COL32(255, 220, 150, static_cast<int>(std::max(0.0f, shine) * 110)), 8);
     }
 }
 
@@ -890,9 +1029,9 @@ void DrawShowcase(const Canvas& c, const std::vector<Cell>& cells, float x0, flo
     const Info info = Describe(cell);
     const float cx = (x0 + x1) * 0.5f;
     if (info.owned) {
-        c.dl->AddCircleFilled(c.P(cx, 380), 165 * c.u, IM_COL32(255, 225, 160, 14), 48);
-        c.dl->AddCircleFilled(c.P(cx, 380), 110 * c.u, IM_COL32(255, 225, 160, 16), 48);
-        Picture(c, cell, cx, 380, 260);
+        Halo(c, cx, 380, 190);
+        // It pops into place and then floats
+        Picture(c, cell, cx, 380 + Wave(2.2f) * 9.0f, 260 * (0.6f + 0.4f * Bounce(sMoveAt, 0.28f)));
     }
     DrawWords(c, info, cx, 614, std::min(490.0f, x1 - x0 - 120));
 }
@@ -900,6 +1039,7 @@ void DrawShowcase(const Canvas& c, const std::vector<Cell>& cells, float x0, flo
 void DrawInventory(const Canvas& c, const std::vector<Cell>& cells) {
     Carvings(c, 0, 90, 900, 900);
     DrawShowcase(c, cells, 905, 1600, false);
+    Motes(c, 930, 1580, 26);
     c.Line(905, 80, 905, 900, IM_COL32(120, 92, 56, 255), 6);
     DrawCells(c, cells);
 }
@@ -913,12 +1053,44 @@ void DrawMasks(const Canvas& c, const std::vector<Cell>& cells) {
     DrawCells(c, cells);
 }
 
+// Link as he is now, from the framebuffer he was drawn to, cut to the shape of the oval
+void DrawLink(const Canvas& c, float x, float y, float rx, float ry) {
+    auto window = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetRawInstance()->GetWindow());
+    auto interpreter = window == nullptr ? nullptr : window->GetInterpreterWeak().lock();
+    if (interpreter == nullptr || sLinkBuffer < 0 || !sLinkReady) {
+        return;
+    }
+    ImTextureID tex = interpreter->GetCurrentRenderingAPI()->GetFramebufferTextureId(sLinkBuffer);
+    const int sides = 72;
+    const float in = 0.9f + 0.1f * Bounce(sTabAt, 0.35f);
+    c.dl->PushTextureID(tex);
+    c.dl->PrimReserve(sides * 3, sides + 1);
+    const ImDrawIdx first = static_cast<ImDrawIdx>(c.dl->_VtxCurrentIdx);
+    for (int i = 0; i < sides; i++) {
+        c.dl->PrimWriteIdx(first);
+        c.dl->PrimWriteIdx(first + 1 + i);
+        c.dl->PrimWriteIdx(first + 1 + (i + 1) % sides);
+    }
+    c.dl->PrimWriteVtx(c.P(x, y), ImVec2(0.5f, 0.5f), IM_COL32_WHITE);
+    for (int i = 0; i < sides; i++) {
+        const float a = i * 6.2831853f / sides;
+        const float cx = std::cos(a), cy = std::sin(a);
+        c.dl->PrimWriteVtx(c.P(x + cx * rx, y + cy * ry), ImVec2(0.5f + cx * 0.5f / in, 0.5f + cy * 0.5f / in),
+                           IM_COL32_WHITE);
+    }
+    c.dl->PopTextureID();
+    // A soft shade toward the rim
+    c.dl->AddEllipse(c.P(x, y), ImVec2((rx - 12) * c.u, (ry - 12) * c.u), IM_COL32(0, 0, 0, 90), 0.0f, sides,
+                     24 * c.u);
+    c.Centered(22, x, y - ry + 34, IM_COL32(170, 150, 118, 190), "Turn Link with the right stick");
+}
+
 void DrawEquipment(const Canvas& c, const std::vector<Cell>& cells) {
     Carvings(c, 0, 90, 440, 900);
     Carvings(c, 1090, 90, 1600, 900);
     // The dark oval in the middle
     c.dl->PathEllipticalArcTo(c.P(757, 495), ImVec2(328 * c.u, 420 * c.u), 0.0f, 0.0f, 6.2831853f, 72);
-    c.dl->PathFillConvex(IM_COL32(16, 11, 8, 255));
+    c.dl->PathFillConvex(IM_COL32(16, 8, 8, 255)); // the colour Link is drawn on
     c.dl->AddEllipse(c.P(757, 495), ImVec2(328 * c.u, 420 * c.u), IM_COL32(104, 76, 44, 255), 0.0f, 72, 6 * c.u);
     // Arrows of the cross between the slots on the left
     for (int i = 0; i < 4; i++) {
@@ -926,15 +1098,25 @@ void DrawEquipment(const Canvas& c, const std::vector<Cell>& cells) {
         c.dl->AddCircleFilled(c.P(238 + std::cos(a) * 17, 506 + std::sin(a) * 17), 8 * c.u,
                               IM_COL32(120, 92, 56, 255), 12);
     }
+    DrawLink(c, 757, 495, 322, 414);
+    Motes(c, 500, 1010, 22);
     DrawCells(c, cells);
 
-    const Cell& cell = cells[Cursor(cells)];
-    const Info info = Describe(cell);
+    // The name of what is under the cursor, on a band at the foot of the oval
+    const Info info = Describe(cells[Cursor(cells)]);
+    const float in = Ease(sMoveAt, 0.22f);
+    const int from = c.dl->VtxBuffer.Size;
+    c.dl->AddRectFilledMultiColor(c.P(470, 786), c.P(757, 892), IM_COL32(12, 8, 6, 0), IM_COL32(12, 8, 6, 225),
+                                  IM_COL32(12, 8, 6, 225), IM_COL32(12, 8, 6, 0));
+    c.dl->AddRectFilledMultiColor(c.P(757, 786), c.P(1044, 892), IM_COL32(12, 8, 6, 225), IM_COL32(12, 8, 6, 0),
+                                  IM_COL32(12, 8, 6, 0), IM_COL32(12, 8, 6, 225));
+    c.Centered(38, 757, 818, info.owned ? kCream : kFaded, info.owned ? info.name : "???");
     if (info.owned) {
-        c.dl->AddCircleFilled(c.P(757, 360), 190 * c.u, IM_COL32(255, 225, 160, 12), 48);
-        Picture(c, cell, 757, 360, 330);
+        const std::string line = info.tag.empty() ? info.text : info.text + "  -  " + info.tag;
+        const float size = std::min(24.0f, 24.0f * 520.0f / std::max(520.0f, c.Width(24, line)));
+        c.Centered(size, 757, 862, kFaded, line);
     }
-    DrawWords(c, info, 757, 640, 440);
+    Slide(c, from, 0, (1.0f - in) * 10.0f, in);
 }
 
 void DrawCollection(const Canvas& c, const std::vector<Cell>& cells) {
@@ -950,7 +1132,7 @@ void DrawCollection(const Canvas& c, const std::vector<Cell>& cells) {
                             IM_COL32(196, 160, 100, 255));
 }
 
-void DrawMap(const Canvas& c, PlayState* play, const std::vector<Cell>& cells) {
+void DrawMap(const Canvas& c, PlayState* play) {
     // Old parchment
     c.dl->AddRectFilledMultiColor(c.min, c.max, IM_COL32(204, 166, 104, 255), IM_COL32(188, 148, 90, 255),
                                   IM_COL32(170, 128, 74, 255), IM_COL32(198, 160, 100, 255));
@@ -966,47 +1148,7 @@ void DrawMap(const Canvas& c, PlayState* play, const std::vector<Cell>& cells) {
     c.Line(72, 210, 520, 210, ink, 2);
     Spiral(c, 532, 204, 12, 1.0f, ink, 2);
 
-    const int scene = play->sceneNum;
-    const bool dungeon = scene >= SCENE_DEKU_TREE && scene <= SCENE_INSIDE_GANONS_CASTLE;
-    const int index = gSaveContext.mapIndex;
-
-    // The column of dungeon things on the right
-    if (dungeon) {
-        const struct {
-            int item;
-            int flag;
-        } things[3] = { { ITEM_KEY_BOSS, DUNGEON_KEY_BOSS },
-                        { ITEM_COMPASS, DUNGEON_COMPASS },
-                        { ITEM_DUNGEON_MAP, DUNGEON_MAP } };
-        for (int i = 0; i < 4; i++) {
-            const float y = 330.0f + i * 103.0f;
-            c.Rect(1449, y - 45, 1537, y + 45, IM_COL32(110, 78, 42, 200), 4);
-            c.dl->AddRect(c.P(1449, y - 45), c.P(1537, y + 45), ink, 4 * c.u, 0, 4 * c.u);
-            if (i == 0) {
-                const int keys = std::max<int>(0, gSaveContext.inventory.dungeonKeys[index]);
-                c.Icon(RemixUi::ItemIcon(ITEM_KEY_SMALL), 1493, y, 66);
-                c.Text(32, 1512, y + 8, kWhite, std::to_string(keys));
-            } else {
-                const bool have = CHECK_DUNGEON_ITEM(things[i - 1].flag, index) != 0;
-                c.Icon(RemixUi::ItemIcon(things[i - 1].item), 1493, y, 72,
-                       have ? IM_COL32_WHITE : IM_COL32(40, 28, 16, 120));
-            }
-        }
-    }
-
-    // A rolled out map in the middle
-    c.Rect(520, 270, 1080, 610, IM_COL32(228, 204, 152, 255), 10);
-    c.dl->AddRect(c.P(520, 270), c.P(1080, 610), ink, 10 * c.u, 0, 3 * c.u);
-    c.Rect(496, 256, 528, 624, IM_COL32(150, 108, 60, 255), 16);
-    c.Rect(1072, 256, 1104, 624, IM_COL32(150, 108, 60, 255), 16);
-    c.Line(590, 520, 700, 420, ink, 3);
-    c.Line(700, 420, 800, 470, ink, 3);
-    c.Line(800, 470, 930, 360, ink, 3);
-    c.Line(915, 335, 965, 385, IM_COL32(150, 40, 30, 255), 9);
-    c.Line(965, 335, 915, 385, IM_COL32(150, 40, 30, 255), 9);
-
-    DrawSlot(c, cells[0], true, true);
-    c.Centered(34, 800, 700, kWhite, dungeon ? "Open Dungeon Map" : "Open World Map");
+    RemixMap_Draw(play, c.dl, c.origin, c.u);
 }
 
 // A controller with a line to every button, as on the remake's system page
@@ -1085,17 +1227,18 @@ void DrawSystem(const Canvas& c, const std::vector<Cell>& cells) {
         const float y0 = cell.y - cell.h * 0.5f, y1 = cell.y + cell.h * 0.5f;
         c.Rect(x0, y0, x1, y1, IM_COL32(112, 82, 44, 255), 3);
         c.dl->AddRect(c.P(x0 + 5, y0 + 5), c.P(x1 - 5, y1 - 5), IM_COL32(166, 130, 76, 255), 2 * c.u, 0, 2 * c.u);
-        if (i == cursor) {
-            c.dl->AddRect(c.P(x0 - 5, y0 - 5), c.P(x1 + 5, y1 + 5), IM_COL32(200, 225, 255, 90), 4 * c.u, 0,
-                          9 * c.u);
-            c.dl->AddRect(c.P(x0 - 4, y0 - 4), c.P(x1 + 4, y1 + 4), kWhite, 4 * c.u, 0, 4 * c.u);
-        }
         c.Centered(32, cell.x, cell.y, kCream, kSystemNames[cell.a]);
     }
+    DrawCursorFrame(c, cells[cursor]);
     DrawControls(c);
 }
 
-void DrawConfirm(const Canvas& c) {
+void DrawConfirm(const Canvas& canvas) {
+    // The box grows out of the middle
+    const float grow = 0.8f + 0.2f * Bounce(sChoseAt, 0.22f);
+    Canvas c = canvas;
+    c.u = canvas.u * grow;
+    c.origin = ImVec2(canvas.origin.x + 800 * canvas.u * (1 - grow), canvas.origin.y + 455 * canvas.u * (1 - grow));
     static const char* const kQuestions[SYS_COUNT] = { "Save your game?", "Load a saved game?", "",
                                                        "Return to the title screen?" };
     c.dl->AddRectFilled(c.min, c.max, IM_COL32(0, 0, 0, 140));
@@ -1151,19 +1294,26 @@ void DrawTopBar(const Canvas& c) {
                IM_COL32(58, 196, 96, 255), 2);
     }
 
-    // Tabs, the chosen one hangs lower in dark red
+    // Tabs, the chosen one hangs lower in dark red. The flag slides over to it and sways.
+    const float goal = 431.0f + sTab * 146.0f;
+    sFlagX = sFlagX < 0 ? goal : sFlagX + (goal - sFlagX) * Follow(16.0f);
+    {
+        const float x = sFlagX;
+        const float sway = Wave(2.0f) * 2.0f;
+        const float drop = 6.0f * Wave(3.0f) * 0.25f + (Bounce(sTabAt, 0.3f) - 1.0f) * 40.0f;
+        const ImVec2 flag[4] = { c.P(x - 76, top), c.P(x + 76, top), c.P(x + 72 + sway, 84 + drop),
+                                 c.P(x - 72 + sway, 84 + drop) };
+        c.dl->AddConvexPolyFilled(flag, 4, IM_COL32(94, 46, 28, 255));
+        const ImU32 gold = IM_COL32(214, 176, 92, 255);
+        const float y = 94 + drop;
+        c.dl->AddQuadFilled(c.P(x + sway, y - 12), c.P(x + 9 + sway, y), c.P(x + sway, y + 12), c.P(x - 9 + sway, y),
+                            gold);
+        Spiral(c, x - 23 + sway, y, 9, -1.0f, gold, 3);
+        Spiral(c, x + 23 + sway, y, 9, 1.0f, gold, 3);
+    }
     for (int tab = 0; tab < TAB_COUNT; tab++) {
-        const float x = 431.0f + tab * 146.0f;
         const bool here = tab == sTab;
-        if (here) {
-            const ImVec2 flag[4] = { c.P(x - 76, top), c.P(x + 76, top), c.P(x + 72, 84), c.P(x - 72, 84) };
-            c.dl->AddConvexPolyFilled(flag, 4, IM_COL32(94, 46, 28, 255));
-            const ImU32 gold = IM_COL32(214, 176, 92, 255);
-            c.dl->AddQuadFilled(c.P(x, 82), c.P(x + 9, 94), c.P(x, 106), c.P(x - 9, 94), gold);
-            Spiral(c, x - 23, 94, 9, -1.0f, gold, 3);
-            Spiral(c, x + 23, 94, 9, 1.0f, gold, 3);
-        }
-        c.Centered(29, x, 40, here ? kWhite : kCream, kTabNames[tab]);
+        c.Centered(here ? 31.0f : 29.0f, 431.0f + tab * 146.0f, 40, here ? kWhite : kCream, kTabNames[tab]);
     }
     for (int side = 0; side < 2; side++) {
         const float x = side == 0 ? 318.0f : 1274.0f;
@@ -1189,7 +1339,7 @@ void DrawHints(const Canvas& c, const std::vector<Cell>& cells) {
     std::string action;
     if (!cells.empty()) {
         const Cell& cell = cells[Cursor(cells)];
-        if (cell.kind == CELL_SYSTEM || cell.kind == CELL_OPEN_MAP) {
+        if (cell.kind == CELL_SYSTEM) {
             action = "Select";
         } else {
             action = Describe(cell).action;
@@ -1222,6 +1372,17 @@ extern "C" int RemixPauseMenu_TryOpen(PlayState* play) {
         return 0;
     }
     sOpen = true;
+    sOpenedAt = sTabAt = sMoveAt = ImGui::GetTime();
+    sClosedAt = -10;
+    sTabFrom = 0;
+    sFlagX = -1;
+    sGlideSet = false;
+    sLinkReady = false;
+    sLinkYaw = 0;
+    sLinkFrame = 0;
+    if (sTab == TAB_MAP) {
+        RemixMap_Open(play);
+    }
     sConfirm = -1;
     sNoticeFrames = 0;
     sHoldFrames = 1; // a stick that is already tilted does not move the cursor
@@ -1230,10 +1391,25 @@ extern "C" int RemixPauseMenu_TryOpen(PlayState* play) {
     return 1;
 }
 
-extern "C" int RemixPauseMenu_TakeClassicMap(void) {
-    const int asked = sClassicMap ? 1 : 0;
-    sClassicMap = false;
-    return asked;
+// Link is drawn by the game itself, into a framebuffer of his own, while the Equipment tab is up
+extern "C" void RemixPauseMenu_DrawWorld(PlayState* play) {
+    if (!sOpen || sTab != TAB_EQUIPMENT) {
+        return;
+    }
+    if (sLinkBuffer < 0) {
+        sLinkBuffer = gfx_create_framebuffer(kLinkWidth, kLinkHeight, kLinkWidth, kLinkHeight, true, true);
+    }
+    if (!sLinkReady) {
+        func_80091738(play, sLinkMemory, &play->pauseCtx.playerSkelAnime);
+        sLinkReady = true;
+    }
+    // Animations advance as they do in the game, one and a half frames of theirs for each of the game's
+    sLinkFrame += R_UPDATE_RATE * 0.5f;
+    if (sLinkFrame > 100000.0f) {
+        sLinkFrame = 0;
+    }
+    Player_DrawRemixPause(play, sLinkMemory, &play->pauseCtx.playerSkelAnime, sLinkBuffer,
+                          static_cast<s32>(sLinkFrame), sLinkYaw, kLinkWidth, kLinkHeight);
 }
 
 extern "C" int RemixPauseMenu_IsOpen(void) {
@@ -1276,8 +1452,23 @@ extern "C" int RemixPauseMenu_Update(PlayState* play) {
     if (CHECK_BTN_ALL(in->press.button, BTN_L) || CHECK_BTN_ALL(in->press.button, BTN_R)) {
         sTab = (sTab + (CHECK_BTN_ALL(in->press.button, BTN_R) ? 1 : -1) + TAB_COUNT) % TAB_COUNT;
         sNoticeFrames = 0;
+        sTabFrom = CHECK_BTN_ALL(in->press.button, BTN_R) ? 1 : -1;
+        sTabAt = sMoveAt = ImGui::GetTime();
+        sGlideSet = false;
+        if (sTab == TAB_MAP) {
+            RemixMap_Open(play);
+        }
         Sfx(NA_SE_SY_CURSOR);
         return 1;
+    }
+    if (sTab == TAB_MAP) {
+        if ((dx != 0 || dy != 0) && RemixMap_Move(play, dx, dy)) {
+            Sfx(NA_SE_SY_CURSOR);
+        }
+        return 1;
+    }
+    if (sTab == TAB_EQUIPMENT && std::abs(in->cur.right_stick_x) > 15) {
+        sLinkYaw = static_cast<s16>(sLinkYaw + in->cur.right_stick_x * 14);
     }
 
     std::vector<Cell> cells = Cells();
@@ -1289,23 +1480,29 @@ extern "C" int RemixPauseMenu_Update(PlayState* play) {
         const int next = Neighbour(cells, cursor, dx, dx != 0 ? 0 : dy);
         if (next >= 0) {
             cursor = next;
+            sMoveAt = ImGui::GetTime();
             Sfx(NA_SE_SY_CURSOR);
         } else if (sTab == TAB_COLLECTION && dx == (sCollectionPage == 0 ? 1 : -1)) {
             sCollectionPage ^= 1;
             cursor = 0;
             cells = Cells();
+            sTabFrom = dx;
+            sTabAt = sMoveAt = ImGui::GetTime();
+            sGlideSet = false;
             Sfx(NA_SE_SY_CURSOR);
         }
         sCursor[sTab] = cursor;
     }
     if (CHECK_BTN_ALL(in->press.button, BTN_A)) {
+        sChoseAt = ImGui::GetTime();
         Choose(play, cells[cursor]);
     }
     return 1;
 }
 
 void RemixPauseMenu_Draw() {
-    if (!sOpen || gPlayState == nullptr || gSaveContext.gameMode != 0) {
+    const bool closing = !sOpen && gPlayState != nullptr && Since(sClosedAt) >= 0 && Since(sClosedAt) < kCloseTime;
+    if ((!sOpen && !closing) || gPlayState == nullptr || gSaveContext.gameMode != 0) {
         sOpen = false;
         return;
     }
@@ -1318,6 +1515,11 @@ void RemixPauseMenu_Draw() {
     c.max = ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y);
 
     const std::vector<Cell> cells = Cells();
+    // How far the menu is in: it rises when it opens and fades out when it closes
+    const float open = closing ? 1.0f - Since(sClosedAt) / kCloseTime : Ease(sOpenedAt, 0.3f);
+    const float tab = Ease(sTabAt, 0.26f);
+    const int start = c.dl->VtxBuffer.Size;
+
     // What is behind the panels: the game shows through only where a tab leaves it dim
     if (sTab == TAB_EQUIPMENT || sTab == TAB_INVENTORY || sTab == TAB_MASKS) {
         const float right = sTab == TAB_EQUIPMENT ? c.max.x : c.P(905, 0).x;
@@ -1325,7 +1527,9 @@ void RemixPauseMenu_Draw() {
     } else if (sTab == TAB_SYSTEM) {
         c.dl->AddRectFilled(c.min, c.max, IM_COL32(10, 16, 14, 205));
     }
+    FadeIn(c, start, open);
 
+    const int content = c.dl->VtxBuffer.Size;
     switch (sTab) {
         case TAB_COLLECTION:
             DrawCollection(c, cells);
@@ -1340,17 +1544,24 @@ void RemixPauseMenu_Draw() {
             DrawInventory(c, cells);
             break;
         case TAB_MAP:
-            DrawMap(c, gPlayState, cells);
+            DrawMap(c, gPlayState);
             break;
         default:
             DrawSystem(c, cells);
             break;
     }
+    // A new tab slides in from its side, and the whole page rises into place when the menu opens
+    Slide(c, content, (1.0f - tab) * 90.0f * sTabFrom, (1.0f - open) * 70.0f, std::min(open, 0.35f + 0.65f * tab));
+
+    int part = c.dl->VtxBuffer.Size;
     DrawTopBar(c);
+    Slide(c, part, 0, (1.0f - open) * -130.0f, open);
+    part = c.dl->VtxBuffer.Size;
     DrawHints(c, cells);
     if (sNoticeFrames > 0) {
         c.Centered(32, 800, 128, IM_COL32(255, 220, 130, 255), sNotice);
     }
+    Slide(c, part, (1.0f - open) * 200.0f, 0, open);
     if (sConfirm >= 0) {
         DrawConfirm(c);
     }

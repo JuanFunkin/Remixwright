@@ -3830,6 +3830,240 @@ void KaleidoScope_UpdateDungeonMap(PlayState* play) {
     }
 }
 
+// Which places of the world map Link knows and where the trade quest points. The Remix pause menu uses it too.
+void KaleidoScope_UpdateWorldMapPoints(PlayState* play) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    s32 i;
+
+    for (i = 0; i < ARRAY_COUNT(pauseCtx->worldMapPoints); i++) {
+        pauseCtx->worldMapPoints[i] = 0;
+    }
+
+    if (CHECK_QUEST_ITEM(QUEST_GERUDO_CARD)) {
+        pauseCtx->worldMapPoints[0] = 2;
+    }
+
+    if (CHECK_QUEST_ITEM(QUEST_MEDALLION_SPIRIT)) {
+        pauseCtx->worldMapPoints[0] = 1;
+    }
+
+    if (INV_CONTENT(ITEM_LONGSHOT) == ITEM_LONGSHOT) {
+        pauseCtx->worldMapPoints[1] = 2;
+    }
+
+    if (CHECK_QUEST_ITEM(QUEST_GERUDO_CARD)) {
+        pauseCtx->worldMapPoints[1] = 1;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_ENTERED_GERUDO_VALLEY)) {
+        pauseCtx->worldMapPoints[2] = 1;
+    }
+
+    if (INV_CONTENT(ITEM_LONGSHOT) == ITEM_LONGSHOT) {
+        pauseCtx->worldMapPoints[2] = 2;
+    }
+
+    if (CHECK_QUEST_ITEM(QUEST_GERUDO_CARD)) {
+        pauseCtx->worldMapPoints[2] = 1;
+    }
+
+    if (CUR_UPG_VALUE(UPG_SCALE)) {
+        pauseCtx->worldMapPoints[3] = 1;
+    }
+
+    if (CHECK_OWNED_EQUIP(EQUIP_TYPE_BOOTS, EQUIP_INV_BOOTS_IRON)) {
+        pauseCtx->worldMapPoints[3] = 2;
+    }
+
+    if (CHECK_QUEST_ITEM(QUEST_MEDALLION_WATER)) {
+        pauseCtx->worldMapPoints[3] = 1;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_USED_DEKU_TREE_BLUE_WARP)) {
+        pauseCtx->worldMapPoints[4] = 1;
+    }
+
+    if (INV_CONTENT(ITEM_OCARINA_FAIRY) != ITEM_NONE) {
+        pauseCtx->worldMapPoints[4] = 2;
+    }
+
+    if (CHECK_QUEST_ITEM(QUEST_SONG_EPONA)) {
+        pauseCtx->worldMapPoints[4] = 1;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_TALON_WOKEN_IN_KAKARIKO)) {
+        pauseCtx->worldMapPoints[4] = 2;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_EPONA_OBTAINED)) {
+        pauseCtx->worldMapPoints[4] = 1;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_USED_DEKU_TREE_BLUE_WARP)) {
+        pauseCtx->worldMapPoints[5] = 2;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_OBTAINED_ZELDAS_LETTER)) {
+        pauseCtx->worldMapPoints[5] = 1;
+    }
+
+    if (INV_CONTENT(ITEM_OCARINA_TIME) == ITEM_OCARINA_TIME) {
+        pauseCtx->worldMapPoints[5] = 2;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_PULLED_MASTER_SWORD_FROM_PEDESTAL)) {
+        pauseCtx->worldMapPoints[5] = 1;
+    }
+
+    if (INV_CONTENT(ITEM_ARROW_LIGHT) == ITEM_ARROW_LIGHT) {
+        pauseCtx->worldMapPoints[5] = 2;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_USED_DEKU_TREE_BLUE_WARP)) {
+        pauseCtx->worldMapPoints[6] = 1;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_OBTAINED_ZELDAS_LETTER)) {
+        pauseCtx->worldMapPoints[7] = 2;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_USED_DODONGOS_CAVERN_BLUE_WARP)) {
+        pauseCtx->worldMapPoints[7] = 1;
+    }
+
+    if (INV_CONTENT(ITEM_HOOKSHOT) == ITEM_HOOKSHOT) {
+        pauseCtx->worldMapPoints[7] = 2;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_USED_FIRE_TEMPLE_BLUE_WARP)) {
+        pauseCtx->worldMapPoints[7] = 1;
+    }
+
+    if (gBitFlags[1] & gSaveContext.worldMapAreaData) {
+        pauseCtx->worldMapPoints[8] = 1;
+    }
+
+    if (CHECK_QUEST_ITEM(QUEST_SONG_LULLABY)) {
+        pauseCtx->worldMapPoints[8] = 2;
+    }
+
+    if (CHECK_QUEST_ITEM(QUEST_SONG_SUN)) {
+        pauseCtx->worldMapPoints[8] = 1;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_PULLED_MASTER_SWORD_FROM_PEDESTAL)) {
+        pauseCtx->worldMapPoints[8] = 2;
+    }
+
+    if (INV_CONTENT(ITEM_HOOKSHOT) == ITEM_HOOKSHOT) {
+        pauseCtx->worldMapPoints[8] = 1;
+    }
+
+    if (CHECK_QUEST_ITEM(QUEST_SONG_STORMS)) {
+        pauseCtx->worldMapPoints[8] = 2;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_DRAINED_WELL_IN_KAKARIKO)) {
+        pauseCtx->worldMapPoints[8] = 1;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_BONGO_BONGO_ESCAPED_FROM_WELL)) {
+        pauseCtx->worldMapPoints[8] = 2;
+    }
+
+    if (CHECK_QUEST_ITEM(QUEST_MEDALLION_SHADOW)) {
+        pauseCtx->worldMapPoints[8] = 1;
+    }
+
+    if (gBitFlags[10] & gSaveContext.worldMapAreaData) {
+        pauseCtx->worldMapPoints[9] = 1;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_SPOKE_TO_MIDO_ABOUT_SARIA)) {
+        pauseCtx->worldMapPoints[9] = 2;
+    }
+
+    if (CHECK_QUEST_ITEM(QUEST_SONG_SARIA)) {
+        pauseCtx->worldMapPoints[9] = 1;
+    }
+
+    if (INV_CONTENT(ITEM_HOOKSHOT) == ITEM_HOOKSHOT) {
+        pauseCtx->worldMapPoints[9] = 2;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_USED_FOREST_TEMPLE_BLUE_WARP)) {
+        pauseCtx->worldMapPoints[9] = 1;
+    }
+
+    pauseCtx->worldMapPoints[10] = 2;
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_USED_DEKU_TREE_BLUE_WARP)) {
+        pauseCtx->worldMapPoints[10] = 1;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_6E)) {
+        pauseCtx->worldMapPoints[10] = 2;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_SPOKE_TO_MIDO_ABOUT_SARIA)) {
+        pauseCtx->worldMapPoints[10] = 1;
+    }
+
+    if (CHECK_QUEST_ITEM(QUEST_SONG_LULLABY)) {
+        pauseCtx->worldMapPoints[11] = 1;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_USED_DODONGOS_CAVERN_BLUE_WARP)) {
+        pauseCtx->worldMapPoints[11] = 2;
+    }
+
+    if (Flags_GetEventChkInf(EVENTCHKINF_USED_JABU_JABUS_BELLY_BLUE_WARP)) {
+        pauseCtx->worldMapPoints[11] = 1;
+    }
+
+    if (INV_CONTENT(ITEM_HOOKSHOT) == ITEM_HOOKSHOT) {
+        pauseCtx->worldMapPoints[11] = 2;
+    }
+
+    if (CHECK_OWNED_EQUIP(EQUIP_TYPE_BOOTS, EQUIP_INV_BOOTS_IRON)) {
+        pauseCtx->worldMapPoints[11] = 1;
+    }
+
+    pauseCtx->tradeQuestLocation = 0xFF;
+
+    i = INV_CONTENT(ITEM_TRADE_ADULT);
+    if (LINK_AGE_IN_YEARS == YEARS_ADULT) {
+        if ((i <= ITEM_POCKET_CUCCO) || (i == ITEM_ODD_MUSHROOM)) {
+            pauseCtx->tradeQuestLocation = 8;
+        }
+        if ((i == ITEM_COJIRO) || (i == ITEM_ODD_POTION)) {
+            pauseCtx->tradeQuestLocation = 9;
+        }
+        if (i == ITEM_SAW) {
+            pauseCtx->tradeQuestLocation = 2;
+        }
+        if ((i == ITEM_SWORD_BROKEN) || (i == ITEM_EYEDROPS)) {
+            pauseCtx->tradeQuestLocation = 7;
+        }
+        if (i == ITEM_PRESCRIPTION) {
+            pauseCtx->tradeQuestLocation = 11;
+        }
+        if (i == ITEM_FROG) {
+            pauseCtx->tradeQuestLocation = 3;
+        }
+        if ((i == ITEM_CLAIM_CHECK) && (gSaveContext.bgsFlag == 0)) {
+            pauseCtx->tradeQuestLocation = 7;
+        }
+    }
+}
+
+const char* KaleidoScope_GetDungeonMapTex(s32 index) {
+    if ((index < 0) || (index >= ARRAY_COUNT(sDungeonMapTexs))) {
+        return NULL;
+    }
+    return sDungeonMapTexs[index];
+}
+
 void KaleidoScope_Update(PlayState* play) {
     static s16 D_8082B258 = 0;
     static s16 D_8082B25C = 10;
@@ -4000,226 +4234,7 @@ void KaleidoScope_Update(PlayState* play) {
             KaleidoScope_DrawPlayerWork(play);
 // KaleidoScope_SetupPlayerPreRender(play);
 #endif
-            for (i = 0; i < ARRAY_COUNT(pauseCtx->worldMapPoints); i++) {
-                pauseCtx->worldMapPoints[i] = 0;
-            }
-
-            if (CHECK_QUEST_ITEM(QUEST_GERUDO_CARD)) {
-                pauseCtx->worldMapPoints[0] = 2;
-            }
-
-            if (CHECK_QUEST_ITEM(QUEST_MEDALLION_SPIRIT)) {
-                pauseCtx->worldMapPoints[0] = 1;
-            }
-
-            if (INV_CONTENT(ITEM_LONGSHOT) == ITEM_LONGSHOT) {
-                pauseCtx->worldMapPoints[1] = 2;
-            }
-
-            if (CHECK_QUEST_ITEM(QUEST_GERUDO_CARD)) {
-                pauseCtx->worldMapPoints[1] = 1;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_ENTERED_GERUDO_VALLEY)) {
-                pauseCtx->worldMapPoints[2] = 1;
-            }
-
-            if (INV_CONTENT(ITEM_LONGSHOT) == ITEM_LONGSHOT) {
-                pauseCtx->worldMapPoints[2] = 2;
-            }
-
-            if (CHECK_QUEST_ITEM(QUEST_GERUDO_CARD)) {
-                pauseCtx->worldMapPoints[2] = 1;
-            }
-
-            if (CUR_UPG_VALUE(UPG_SCALE)) {
-                pauseCtx->worldMapPoints[3] = 1;
-            }
-
-            if (CHECK_OWNED_EQUIP(EQUIP_TYPE_BOOTS, EQUIP_INV_BOOTS_IRON)) {
-                pauseCtx->worldMapPoints[3] = 2;
-            }
-
-            if (CHECK_QUEST_ITEM(QUEST_MEDALLION_WATER)) {
-                pauseCtx->worldMapPoints[3] = 1;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_USED_DEKU_TREE_BLUE_WARP)) {
-                pauseCtx->worldMapPoints[4] = 1;
-            }
-
-            if (INV_CONTENT(ITEM_OCARINA_FAIRY) != ITEM_NONE) {
-                pauseCtx->worldMapPoints[4] = 2;
-            }
-
-            if (CHECK_QUEST_ITEM(QUEST_SONG_EPONA)) {
-                pauseCtx->worldMapPoints[4] = 1;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_TALON_WOKEN_IN_KAKARIKO)) {
-                pauseCtx->worldMapPoints[4] = 2;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_EPONA_OBTAINED)) {
-                pauseCtx->worldMapPoints[4] = 1;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_USED_DEKU_TREE_BLUE_WARP)) {
-                pauseCtx->worldMapPoints[5] = 2;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_OBTAINED_ZELDAS_LETTER)) {
-                pauseCtx->worldMapPoints[5] = 1;
-            }
-
-            if (INV_CONTENT(ITEM_OCARINA_TIME) == ITEM_OCARINA_TIME) {
-                pauseCtx->worldMapPoints[5] = 2;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_PULLED_MASTER_SWORD_FROM_PEDESTAL)) {
-                pauseCtx->worldMapPoints[5] = 1;
-            }
-
-            if (INV_CONTENT(ITEM_ARROW_LIGHT) == ITEM_ARROW_LIGHT) {
-                pauseCtx->worldMapPoints[5] = 2;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_USED_DEKU_TREE_BLUE_WARP)) {
-                pauseCtx->worldMapPoints[6] = 1;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_OBTAINED_ZELDAS_LETTER)) {
-                pauseCtx->worldMapPoints[7] = 2;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_USED_DODONGOS_CAVERN_BLUE_WARP)) {
-                pauseCtx->worldMapPoints[7] = 1;
-            }
-
-            if (INV_CONTENT(ITEM_HOOKSHOT) == ITEM_HOOKSHOT) {
-                pauseCtx->worldMapPoints[7] = 2;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_USED_FIRE_TEMPLE_BLUE_WARP)) {
-                pauseCtx->worldMapPoints[7] = 1;
-            }
-
-            if (gBitFlags[1] & gSaveContext.worldMapAreaData) {
-                pauseCtx->worldMapPoints[8] = 1;
-            }
-
-            if (CHECK_QUEST_ITEM(QUEST_SONG_LULLABY)) {
-                pauseCtx->worldMapPoints[8] = 2;
-            }
-
-            if (CHECK_QUEST_ITEM(QUEST_SONG_SUN)) {
-                pauseCtx->worldMapPoints[8] = 1;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_PULLED_MASTER_SWORD_FROM_PEDESTAL)) {
-                pauseCtx->worldMapPoints[8] = 2;
-            }
-
-            if (INV_CONTENT(ITEM_HOOKSHOT) == ITEM_HOOKSHOT) {
-                pauseCtx->worldMapPoints[8] = 1;
-            }
-
-            if (CHECK_QUEST_ITEM(QUEST_SONG_STORMS)) {
-                pauseCtx->worldMapPoints[8] = 2;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_DRAINED_WELL_IN_KAKARIKO)) {
-                pauseCtx->worldMapPoints[8] = 1;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_BONGO_BONGO_ESCAPED_FROM_WELL)) {
-                pauseCtx->worldMapPoints[8] = 2;
-            }
-
-            if (CHECK_QUEST_ITEM(QUEST_MEDALLION_SHADOW)) {
-                pauseCtx->worldMapPoints[8] = 1;
-            }
-
-            if (gBitFlags[10] & gSaveContext.worldMapAreaData) {
-                pauseCtx->worldMapPoints[9] = 1;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_SPOKE_TO_MIDO_ABOUT_SARIA)) {
-                pauseCtx->worldMapPoints[9] = 2;
-            }
-
-            if (CHECK_QUEST_ITEM(QUEST_SONG_SARIA)) {
-                pauseCtx->worldMapPoints[9] = 1;
-            }
-
-            if (INV_CONTENT(ITEM_HOOKSHOT) == ITEM_HOOKSHOT) {
-                pauseCtx->worldMapPoints[9] = 2;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_USED_FOREST_TEMPLE_BLUE_WARP)) {
-                pauseCtx->worldMapPoints[9] = 1;
-            }
-
-            pauseCtx->worldMapPoints[10] = 2;
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_USED_DEKU_TREE_BLUE_WARP)) {
-                pauseCtx->worldMapPoints[10] = 1;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_6E)) {
-                pauseCtx->worldMapPoints[10] = 2;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_SPOKE_TO_MIDO_ABOUT_SARIA)) {
-                pauseCtx->worldMapPoints[10] = 1;
-            }
-
-            if (CHECK_QUEST_ITEM(QUEST_SONG_LULLABY)) {
-                pauseCtx->worldMapPoints[11] = 1;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_USED_DODONGOS_CAVERN_BLUE_WARP)) {
-                pauseCtx->worldMapPoints[11] = 2;
-            }
-
-            if (Flags_GetEventChkInf(EVENTCHKINF_USED_JABU_JABUS_BELLY_BLUE_WARP)) {
-                pauseCtx->worldMapPoints[11] = 1;
-            }
-
-            if (INV_CONTENT(ITEM_HOOKSHOT) == ITEM_HOOKSHOT) {
-                pauseCtx->worldMapPoints[11] = 2;
-            }
-
-            if (CHECK_OWNED_EQUIP(EQUIP_TYPE_BOOTS, EQUIP_INV_BOOTS_IRON)) {
-                pauseCtx->worldMapPoints[11] = 1;
-            }
-
-            pauseCtx->tradeQuestLocation = 0xFF;
-
-            i = INV_CONTENT(ITEM_TRADE_ADULT);
-            if (LINK_AGE_IN_YEARS == YEARS_ADULT) {
-                if ((i <= ITEM_POCKET_CUCCO) || (i == ITEM_ODD_MUSHROOM)) {
-                    pauseCtx->tradeQuestLocation = 8;
-                }
-                if ((i == ITEM_COJIRO) || (i == ITEM_ODD_POTION)) {
-                    pauseCtx->tradeQuestLocation = 9;
-                }
-                if (i == ITEM_SAW) {
-                    pauseCtx->tradeQuestLocation = 2;
-                }
-                if ((i == ITEM_SWORD_BROKEN) || (i == ITEM_EYEDROPS)) {
-                    pauseCtx->tradeQuestLocation = 7;
-                }
-                if (i == ITEM_PRESCRIPTION) {
-                    pauseCtx->tradeQuestLocation = 11;
-                }
-                if (i == ITEM_FROG) {
-                    pauseCtx->tradeQuestLocation = 3;
-                }
-                if ((i == ITEM_CLAIM_CHECK) && (gSaveContext.bgsFlag == 0)) {
-                    pauseCtx->tradeQuestLocation = 7;
-                }
-            }
+            KaleidoScope_UpdateWorldMapPoints(play);
 
             KaleidoScope_ResetItemCycling();
 

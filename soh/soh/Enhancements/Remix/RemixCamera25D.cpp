@@ -23,7 +23,7 @@ namespace {
 PlayState* sPlay = nullptr;
 int sLastFrame = -100; // last frame the 2.5D camera was applied
 s16 sYaw = 0;          // direction the camera looks along
-float sTilt = 0.0f;    // degrees the camera comes down to see what Link aims at overhead
+float sTilt = 0.0f;    // degrees the camera is lowered while aiming, so that high targets are in view
 Vec3f sAt = { 0.0f, 0.0f, 0.0f };
 
 bool Wanted(Camera* camera) {
@@ -82,15 +82,11 @@ extern "C" void RemixCamera25D_Apply(Camera* camera) {
         sAt = target;
     }
 
-    // The right stick and the mouse turn the camera. While aiming they point the shot instead, and the camera turns
-    // on its own to stay behind where Link aims, so every direction is in view.
+    // The right stick and the mouse turn the camera. While aiming they move the sight instead and the camera holds
+    // still: it only lowers itself once, to the same fixed angle whatever Link aims at, so high targets are in view.
     float tilt = 0.0f;
     if (RemixThirdPersonAim_IsActive()) {
-        const s16 diff = static_cast<s16>(player->actor.shape.rot.y - sYaw);
-        sYaw = static_cast<s16>(sYaw + static_cast<s16>(diff * 0.25f));
-        // Looking up: bring the camera down so the target is on screen
-        const float up = -player->actor.focus.rot.x * (180.0f / 32768.0f);
-        tilt = up > 0.0f ? up * 0.9f : 0.0f;
+        tilt = std::max(0.0f, CVarGetInteger(CVAR_ENHANCEMENT("Remix25D.Angle"), 55) - 36.0f);
     } else {
         s16 mouseYaw;
         s16 mousePitch;
@@ -104,7 +100,7 @@ extern "C" void RemixCamera25D_Apply(Camera* camera) {
         }
     }
 
-    sTilt += (tilt - sTilt) * 0.3f;
+    sTilt += (tilt - sTilt) * 0.2f;
     const float degrees = CVarGetInteger(CVAR_ENHANCEMENT("Remix25D.Angle"), 55) - sTilt;
     const float pitch = std::max(8.0f, degrees) * (M_PI / 180.0f);
     const float dist = static_cast<float>(CVarGetInteger(CVAR_ENHANCEMENT("Remix25D.Distance"), 750));

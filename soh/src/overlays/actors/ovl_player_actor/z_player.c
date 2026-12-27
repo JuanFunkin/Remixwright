@@ -12953,7 +12953,8 @@ static void Player_RemixAim25D(Player* this, PlayState* play) {
         Math_ScaledStepToS(&this->actor.focus.rot.x, pitch, 0x600);
     }
     this->actor.focus.rot.y = this->actor.shape.rot.y;
-    this->unk_6AE_rotFlags |= UNK6AE_ROT_FOCUS_X | UNK6AE_ROT_UPPER_X;
+    // The arms follow the aim too: the hookshot sight and the shot come out of the hand, not out of the focus angle
+    func_80836AB8(this, 1);
 }
 
 void Player_Action_8084B1D8(Player* this, PlayState* play) {
