@@ -643,7 +643,26 @@ extern "C" AnimationHeaderCommon* ResourceMgr_LoadAnimByName(const char* path) {
     }
 
     // Alt OFF: use original path directly
-    return (AnimationHeaderCommon*)ResourceGetDataByName(path);
+    AnimationHeaderCommon* animation = (AnimationHeaderCommon*)ResourceGetDataByName(path);
+    if (animation != NULL) {
+        return animation;
+    }
+
+    // An oot.o2r extracted before these animations were renamed still has them under their old names
+    static const std::pair<std::string, std::string> sRenamed[] = {
+        { "gBusinessScrubInitialAnim", "gBusinessScrubAnim_139C" },
+        { "gBusinessScrubThrowNutAnim", "gBusinessScrubAnim_1EC" },
+        { "gBusinessScrubPeekBurrowAnim", "gBusinessScrubAnim_39C" },
+        { "gBusinessScrubPeekAnim", "gBusinessScrubAnim_4574" },
+    };
+    std::string oldPath = std::string(path);
+    for (const auto& [newName, oldName] : sRenamed) {
+        if (oldPath.ends_with("/" + newName)) {
+            oldPath.replace(oldPath.size() - newName.size(), newName.size(), oldName);
+            return (AnimationHeaderCommon*)ResourceGetDataByName(oldPath.c_str());
+        }
+    }
+    return NULL;
 }
 
 extern "C" SkeletonHeader* ResourceMgr_LoadSkeletonByName(const char* path, SkelAnime* skelAnime) {
