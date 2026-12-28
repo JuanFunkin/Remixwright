@@ -230,11 +230,17 @@ void SohMenu::AddMenuEnhancements() {
             .Options(CheckboxOptions().Tooltip(
                 "The Happy Mask Shop lends all 8 masks and Link keeps every one he takes, instead of one at a time. A "
                 "sold mask still has to be paid for. The save editor gets 8 mask slots. Not used in the randomizer."));
-        AddWidget(remix, "Remake-Style Link Model", WIDGET_CVAR_CHECKBOX)
+        static const std::map<int32_t, const char*> playerModels = {
+            { 0, "Original Link" },
+            { 1, "Remake-Style Link" },
+            { 2, "Mario" },
+        };
+        AddWidget(remix, "Player Model", WIDGET_CVAR_COMBOBOX)
             .CVar(CVAR_ENHANCEMENT("RemixLinkModel"))
-            .Options(CheckboxOptions().Tooltip(
-                "Young and adult Link use a fan recreation of the remake models by Dola, moving with the original "
-                "animations and expressions. Sword, shield, items and first person stay original."));
+            .Options(ComboboxOptions().ComboMap(playerModels).DefaultIndex(0).Tooltip(
+                "Remake-Style Link: a fan recreation of the remake models by Dola.\n"
+                "Mario: a fan recreation by CLfanmodel, for both ages, with shorter legs and arms.\n"
+                "Both move with the original animations. Sword, shield, items and first person stay original."));
         AddWidget(remix, "Export Link Rig", WIDGET_BUTTON)
             .Callback([](WidgetInfo& info) { RemixRigExport_Write(); })
             .Options(ButtonOptions()

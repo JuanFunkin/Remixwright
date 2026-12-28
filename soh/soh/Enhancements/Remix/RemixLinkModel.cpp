@@ -2,6 +2,9 @@
 // original skeleton, so every original animation keeps working. A vertex follows one limb, or a fixed mix of two at the
 // joints. The face has one set of triangles per eye state and per mouth state. Sword, shield and items stay original;
 // the original hand is cut out of the display lists that hold them.
+//
+// The same option can put Mario there instead (remix/mario, made by remix-models/mario/convert_mario.py). His limbs
+// are much shorter, so the skeleton is shortened while he is drawn.
 
 #include "RemixLinkModel.h"
 
@@ -38,6 +41,22 @@ namespace {
 
 // Matrices of this draw, one per limb, reached by the model's display lists through this segment
 constexpr int kMatrixSegment = 0x0B;
+
+// Values of the "Player Model" option
+constexpr int kModelLink = 1;
+constexpr int kModelMario = 2;
+
+// Factors on the skeleton's own offsets, the same as AGES in remix-models/mario/convert_mario.py
+struct Shape {
+    float rootY;
+    float leg;
+    float arm;
+    float hipWidth;
+};
+constexpr Shape kMarioShape[2] = {
+    { 0.404f, 0.35f, 0.48f, 1.49f }, // adult
+    { 0.452f, 0.43f, 0.50f, 1.39f }, // child
+};
 
 constexpr int kEyeCount = 8;
 constexpr int kMouthCount = 4;
@@ -316,13 +335,14 @@ bool ReadModel(const char* data, size_t size, Model& model) {
 }
 
 // Loaded the first time it is needed and kept: the renderer holds on to pointers into it
-const Model* GetModel(bool adult) {
-    static Model models[2];
-    Model& model = models[adult ? 0 : 1];
+const Model* GetModel(bool mario, bool adult) {
+    static Model models[2][2];
+    Model& model = models[mario ? 1 : 0][adult ? 0 : 1];
 
     if (!model.tried) {
         model.tried = true;
-        const char* path = adult ? "remix/link/adult.rlnk" : "remix/link/child.rlnk";
+        const char* path = mario ? (adult ? "remix/mario/adult.rlnk" : "remix/mario/child.rlnk")
+                                 : (adult ? "remix/link/adult.rlnk" : "remix/link/child.rlnk");
         auto file = Ship::Context::GetRawInstance()->GetResourceManager()->GetArchiveManager()->LoadFile(path);
 
         if (file != nullptr && file->Buffer != nullptr) {
@@ -455,6 +475,7 @@ Gfx* WithoutHand(Gfx* dList) {
 
 // State of the skeleton being drawn
 const Model* sModel = nullptr;
+const Shape* sShape = nullptr; // nullptr keeps Link's proportions
 Mtx* sMatrices = nullptr;
 MtxF sLimbs[kLimbCount];
 OverrideLimbDrawOpa sOverride = nullptr;
@@ -485,8 +506,49 @@ void ReplaceHand(Gfx** dList, bool empty, bool closed, bool& draw, bool& fist) {
     }
 }
 
+// Moves a limb closer to its parent. The offset is a copy made for this draw, the skeleton itself is untouched.
+void ReshapeLimb(const Shape& shape, s32 limbIndex, Vec3f* pos) {
+    float factor;
+
+    switch (limbIndex) {
+        case PLAYER_LIMB_ROOT:
+            pos->y *= shape.rootY;
+            return;
+        case PLAYER_LIMB_R_THIGH:
+        case PLAYER_LIMB_L_THIGH:
+            pos->x *= shape.leg;
+            pos->y *= shape.leg;
+            pos->z *= shape.hipWidth;
+            return;
+        case PLAYER_LIMB_LOWER:
+        case PLAYER_LIMB_R_SHIN:
+        case PLAYER_LIMB_R_FOOT:
+        case PLAYER_LIMB_L_SHIN:
+        case PLAYER_LIMB_L_FOOT:
+            factor = shape.leg;
+            break;
+        case PLAYER_LIMB_L_FOREARM:
+        case PLAYER_LIMB_L_HAND:
+        case PLAYER_LIMB_R_FOREARM:
+        case PLAYER_LIMB_R_HAND:
+            factor = shape.arm;
+            break;
+        default:
+            return;
+    }
+
+    pos->x *= factor;
+    pos->y *= factor;
+    pos->z *= factor;
+}
+
 s32 OverrideLimb(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s* rot, void* data) {
     s32 skip = sOverride(play, limbIndex, dList, pos, rot, data);
+
+    // Before the check below: some of the limbs to move have nothing to draw
+    if (sShape != nullptr && !skip) {
+        ReshapeLimb(*sShape, limbIndex, pos);
+    }
 
     if (skip || *dList == nullptr) {
         return skip;
@@ -543,16 +605,18 @@ void PostLimb(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* rot, void* dat
 extern "C" s32 RemixLinkModel_Begin(PlayState* play, OverrideLimbDrawOpa* overrideLimbDraw,
                                     PostLimbDrawOpa* postLimbDraw) {
     // First person and crawling keep the original arms and body
-    if (!CVarGetInteger(CVAR_ENHANCEMENT("RemixLinkModel"), 0) || GameInteractor_InvisibleLinkActive() ||
+    int choice = CVarGetInteger(CVAR_ENHANCEMENT("RemixLinkModel"), 0);
+    if ((choice != kModelLink && choice != kModelMario) || GameInteractor_InvisibleLinkActive() ||
         (*overrideLimbDraw != Player_OverrideLimbDrawGameplayDefault &&
          *overrideLimbDraw != Player_OverrideLimbDrawPause)) {
         return false;
     }
 
-    sModel = GetModel(LINK_IS_ADULT);
+    sModel = GetModel(choice == kModelMario, LINK_IS_ADULT);
     if (sModel == nullptr) {
         return false;
     }
+    sShape = choice == kModelMario ? &kMarioShape[LINK_IS_ADULT ? 0 : 1] : nullptr;
 
     size_t matrixCount = kLimbCount + sModel->blends.size();
     sMatrices = static_cast<Mtx*>(Graph_Alloc(play->state.gfxCtx, matrixCount * sizeof(Mtx)));

@@ -392,6 +392,79 @@ def make_batches(triangles):
     flush()
     return batches
 
+def emit(out, ref, scale, blends, texture, size, P, I, wedge, base, moved):
+    """Appends triangles of model-space positions P to a chunk (out), in the limbs' own spaces."""
+    normals = to_game(vertex_normals(P, I))
+    game = to_game(P)
+    local = np.zeros_like(game)
+    local_n = np.zeros_like(game)
+    for k in np.unique(base):
+        origin, R, stretch = ref[k]
+        pick = base == k
+        v = (game[pick] - origin) @ R * scale
+        v[:, 0] *= stretch
+        local[pick] = v
+        local_n[pick] = normals[pick] @ R
+    assert np.abs(local).max() < 32000
+
+    blend_of = {v: k for k, v in blends.items()}
+
+    def main_limb(limb):
+        if limb < FIRST_BLEND:
+            return limb
+        a, b, share = blend_of[limb - FIRST_BLEND]
+        return b if share > 4 else a
+
+    triangles = []
+    for t, uv in zip(I, wedge):
+        uv = uv.copy()
+        # pymeshlab keeps glTF's orientation; whole repeats are dropped, textures wrap
+        uv -= np.floor(uv.min(0))
+        st = np.clip(np.round(uv * size * 32), -32768, 32767).astype(int)
+        corners = []
+        for i in range(3):
+            v = t[i]
+            n = np.clip(np.round(local_n[v] * 127), -127, 127).astype(int)
+            p = np.round(local[v]).astype(int)
+            corners.append((int(moved[v]), int(p[0]), int(p[1]), int(p[2]), int(st[i, 0]), int(st[i, 1]),
+                            int(n[0]), int(n[1]), int(n[2])))
+        limbs = {main_limb(c[0]) for c in corners}
+        # A triangle from one leg or arm to the other would stretch across the body when they move apart
+        crossing = any(limbs & set(left) and limbs & set(right) for left, right in (
+            ((L_THIGH, L_SHIN, L_FOOT), (R_THIGH, R_SHIN, R_FOOT)),
+            ((L_UPPER, L_FORE, L_HAND), (R_UPPER, R_FORE, R_HAND))))
+        if len(set(corners)) == 3 and not crossing:
+            triangles.append(corners)
+    out += [(texture, b) for b in make_batches(triangles)]
+
+
+def write_model(path, ref, scale, textures, blends, chunks):
+    out = bytearray(b"RLNK" + struct.pack("<II", 3, len(textures)))
+    for size, tunic, cutout, pixels in textures:
+        out += struct.pack("<HHBB", size, size, tunic, cutout) + pixels
+    out += struct.pack("<I", len(blends))
+    for a, b, share in blends:
+        out += struct.pack("<BBBB", a, b, share, 0) + blend_transform(ref, scale, a, b).astype("<f4").tobytes()
+    for chunk in CHUNKS:
+        out += struct.pack("<I", len(chunks[chunk]))
+        for texture, (verts, tris) in chunks[chunk]:
+            runs = []
+            for v in verts:
+                if runs and runs[-1][0] == v[0]:
+                    runs[-1][1] += 1
+                else:
+                    runs.append([v[0], 1])
+            out += struct.pack("<HBBH", texture, len(runs), len(verts), len(tris))
+            for limb, count in runs:
+                out += struct.pack("<BB", limb, count)
+            for v in verts:
+                out += struct.pack("<hhhhhbbbB", v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], 255)
+            for t in tris:
+                out += struct.pack("<BBB", *t)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(out)
+    return len(out)
+
 
 def convert(age, settings, rig):
     meshes, names, parents, joints = load_glb(HERE / settings["file"])
@@ -418,51 +491,6 @@ def convert(age, settings, rig):
 
     textures, chunks = [], {c: [] for c in CHUNKS}
     blends = {}
-
-    def emit(chunk, texture, size, P, I, wedge, base, moved):
-        """Writes triangles of game-space-less model positions P into a chunk, in the limbs' own spaces."""
-        normals = to_game(vertex_normals(P, I))
-        game = to_game(P)
-        local = np.zeros_like(game)
-        local_n = np.zeros_like(game)
-        for k in np.unique(base):
-            origin, R, stretch = ref[k]
-            pick = base == k
-            v = (game[pick] - origin) @ R * scale
-            v[:, 0] *= stretch
-            local[pick] = v
-            local_n[pick] = normals[pick] @ R
-        assert np.abs(local).max() < 32000
-
-        blend_of = {v: k for k, v in blends.items()}
-
-        def main_limb(limb):
-            if limb < FIRST_BLEND:
-                return limb
-            a, b, share = blend_of[limb - FIRST_BLEND]
-            return b if share > 4 else a
-
-        triangles = []
-        for t, uv in zip(I, wedge):
-            uv = uv.copy()
-            # pymeshlab keeps glTF's orientation; whole repeats are dropped, textures wrap
-            uv -= np.floor(uv.min(0))
-            st = np.clip(np.round(uv * size * 32), -32768, 32767).astype(int)
-            corners = []
-            for i in range(3):
-                v = t[i]
-                n = np.clip(np.round(local_n[v] * 127), -127, 127).astype(int)
-                p = np.round(local[v]).astype(int)
-                corners.append((int(moved[v]), int(p[0]), int(p[1]), int(p[2]), int(st[i, 0]), int(st[i, 1]),
-                                int(n[0]), int(n[1]), int(n[2])))
-            limbs = {main_limb(c[0]) for c in corners}
-            # A triangle from one leg or arm to the other would stretch across the body when they move apart
-            crossing = any(limbs & set(left) and limbs & set(right) for left, right in (
-                ((L_THIGH, L_SHIN, L_FOOT), (R_THIGH, R_SHIN, R_FOOT)),
-                ((L_UPPER, L_FORE, L_HAND), (R_UPPER, R_FORE, R_HAND))))
-            if len(set(corners)) == 3 and not crossing:
-                triangles.append(corners)
-        chunks[chunk] += [(texture, b) for b in make_batches(triangles)]
 
     mouths = [face_pose(names, parents, joints, mouth=m) for m in MOUTHS]
     eyes = [face_pose(names, parents, joints, eyes=e) for e in EYES]
@@ -502,7 +530,7 @@ def convert(age, settings, rig):
             if still.any():
                 used, I = np.unique(faces[still], return_inverse=True)
                 base, moved = bind_limbs(weights[used], blends)
-                emit("body", texture, size, posed[used], I.reshape(-1, 3), corners_uv[still], base, moved)
+                emit(chunks["body"], ref, scale, blends, texture, size, posed[used], I.reshape(-1, 3), corners_uv[still], base, moved)
             groups = [("eyes_" + e, in_eyes, shape(p)) for e, p in zip(EYES, eyes)]
             # Teeth only show in an open mouth
             groups += [("mouth_" + n, in_mouth, shape(p)) for n, p in zip(MOUTHS, mouths)
@@ -512,7 +540,7 @@ def convert(age, settings, rig):
                     used, I = np.unique(faces[mask], return_inverse=True)
                     # The throat moves with the chin but has to stay joined to the neck
                     base, moved = bind_limbs(weights[used], blends)
-                    emit(chunk, texture, size, P[used], I.reshape(-1, 3), corners_uv[mask], base, moved)
+                    emit(chunks[chunk], ref, scale, blends, texture, size, P[used], I.reshape(-1, 3), corners_uv[mask], base, moved)
             continue
 
         corner = vertex_limb[m["I"]]
@@ -532,33 +560,10 @@ def convert(age, settings, rig):
             else:
                 P, I, wedge, near = source[used], I.reshape(-1, 3), m["U"][faces], weights[used]
             base, moved = bind_limbs(near, blends)
-            emit(chunk, texture, size, P, I, wedge, base, moved)
+            emit(chunks[chunk], ref, scale, blends, texture, size, P, I, wedge, base, moved)
 
-    out = bytearray(b"RLNK" + struct.pack("<II", 3, len(textures)))
-    for size, tunic, cutout, pixels in textures:
-        out += struct.pack("<HHBB", size, size, tunic, cutout) + pixels
-    out += struct.pack("<I", len(blends))
-    for a, b, share in blends:
-        out += struct.pack("<BBBB", a, b, share, 0) + blend_transform(ref, scale, a, b).astype("<f4").tobytes()
-    for chunk in CHUNKS:
-        out += struct.pack("<I", len(chunks[chunk]))
-        for texture, (verts, tris) in chunks[chunk]:
-            runs = []
-            for v in verts:
-                if runs and runs[-1][0] == v[0]:
-                    runs[-1][1] += 1
-                else:
-                    runs.append([v[0], 1])
-            out += struct.pack("<HBBH", texture, len(runs), len(verts), len(tris))
-            for limb, count in runs:
-                out += struct.pack("<BB", limb, count)
-            for v in verts:
-                out += struct.pack("<hhhhhbbbB", v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], 255)
-            for t in tris:
-                out += struct.pack("<BBB", *t)
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / f"{age}.rlnk").write_bytes(out)
-    print(age, "textures", len(textures), "blends", len(blends), "bytes", len(out),
+    size = write_model(OUT / f"{age}.rlnk", ref, scale, textures, blends, chunks)
+    print(age, "textures", len(textures), "blends", len(blends), "bytes", size,
           {c: sum(len(b[1][1]) for b in chunks[c]) for c in CHUNKS})
 
 
