@@ -29,7 +29,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
         set(SOH_WINDOWS_ARM64 FALSE)
     endif()
     if("${CMAKE_VS_PLATFORM_NAME}" STREQUAL "x64" OR SOH_WINDOWS_ARM64)
-        set(SOH_WINDOWS_64BIT TRUE)
+        set(SOH_WINDOWS_64BIT TRUE)            
     else()
         set(SOH_WINDOWS_64BIT FALSE)
     endif()
@@ -754,8 +754,30 @@ INSTALL(FILES $<TARGET_PDB_FILE:soh> DESTINATION debug COMPONENT ship)
 INSTALL(FILES ${CMAKE_BINARY_DIR}/soh/soh.o2r DESTINATION . COMPONENT ship)
 endif()
 
-find_program(CURL NAMES curl DOC "Path to the curl program.  Used to download files.")
-execute_process(COMMAND ${CURL} -sSfL https://raw.githubusercontent.com/mdqinc/SDL_GameControllerDB/master/gamecontrollerdb.txt -o ${CMAKE_BINARY_DIR}/gamecontrollerdb.txt OUTPUT_VARIABLE RESULT)
+find_program(CURL NAMES curl DOC "Path to the curl program. Used to download files.")
+
+if(NOT CURL)
+    message(FATAL_ERROR "curl was not found. Cannot download SDL_GameControllerDB.")
+endif()
+
+execute_process(
+    COMMAND
+        ${CURL}
+        --retry 5
+        --retry-all-errors
+        --retry-delay 2
+        -sSfL
+        https://raw.githubusercontent.com/mdqinc/SDL_GameControllerDB/master/gamecontrollerdb.txt
+        -o ${CMAKE_BINARY_DIR}/gamecontrollerdb.txt
+    RESULT_VARIABLE CURL_RESULT
+)
+
+if(NOT CURL_RESULT EQUAL 0 OR NOT EXISTS "${CMAKE_BINARY_DIR}/gamecontrollerdb.txt")
+    message(FATAL_ERROR
+        "Failed to download SDL_GameControllerDB after retries. "
+        "curl result: ${CURL_RESULT}"
+    )
+endif()
 
 if("${CMAKE_SYSTEM_NAME}" STREQUAL "Darwin")
 configure_file( ${CMAKE_CURRENT_SOURCE_DIR}/macosx/Info.plist.in ${CMAKE_BINARY_DIR}/macosx/Info.plist @ONLY)
