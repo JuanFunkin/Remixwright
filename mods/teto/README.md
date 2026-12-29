@@ -13,4 +13,7 @@ Put the `.o2r` in the game's `mods` folder.
 The models and the built mod are not kept in this repository: the adult model's license does not allow
 redistributing it by itself.
 
+Teto blinks, looks around and opens her mouth with the game's own expressions: the mod replaces Link's eye and
+mouth textures.
+
 Hands holding an item, first person arms, gauntlets and masks stay the game's own.

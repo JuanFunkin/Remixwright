@@ -16,7 +16,7 @@ import zipfile
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent
 sys.path.append(str(HERE.parent.parent / "remix-models" / "link"))
@@ -51,10 +51,12 @@ FOLDER = {"adult": ("object_link_boy", "gLinkAdult"), "child": ("object_link_chi
 SETTINGS = {
     "adult": dict(scale=69.0, spine=62.0, joints={
         "leg": (4.3, 53.0, 0.0), "knee": (4.3, 28.0, 0.0), "ankle": (4.3, 7.4, 0.0),
-        "arm": (6.7, 76.8, -0.3), "elbow": (17.5, 70.0, -0.3), "wrist": (28.2, 63.3, -0.3)}),
-    "child": dict(scale=3400.0, spine=0.62, head=(0.89, 0.8), joints={
+        "arm": (6.7, 76.8, -0.3), "elbow": (17.5, 70.0, -0.3), "wrist": (28.2, 63.3, -0.3)},
+                  head_drop=0.45, hand_size=None, mouth=(83.0, 1.9, 1.5)),
+    "child": dict(scale=3400.0, spine=0.62, head=(0.83, 0.8), joints={
         "leg": (0.085, 0.47, 0.0), "knee": (0.085, 0.31, 0.0), "ankle": (0.085, 0.14, 0.0),
-        "arm": (0.10, 0.80, 0.0), "elbow": (0.185, 0.675, 0.0), "wrist": (0.265, 0.555, 0.0)}),
+        "arm": (0.10, 0.80, 0.0), "elbow": (0.185, 0.675, 0.0), "wrist": (0.267, 0.468, 0.01)},
+                  head_drop=0.0, hand_size=1.15, mouth=(0.843, 0.095, 0.06)),
 }
 
 
@@ -95,6 +97,8 @@ def adult_limbs(mesh, number, P):
             elif number == 0:
                 if abs(middle[0]) > 27:
                     limb = link.L_HAND if p[0] > 0 else link.R_HAND
+                elif p[1] > 79.8 and abs(p[0]) < 2.3:  # top of the neck
+                    limb = link.HEAD
                 else:
                     limb = link.WAIST if high[1] < 59 else torso
             elif number == 1:  # boots, and the ribbon on one thigh
@@ -126,8 +130,8 @@ def child_limbs(mesh, number, P):
             torso = link.TORSO if p[1] > 0.62 else link.WAIST
             if number in (12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24):  # head, face and hair
                 limb = link.HEAD
-            elif number == 23:  # neck
-                limb = link.TORSO
+            elif number == 23:  # headset microphone
+                limb = link.HEAD
             elif number in (10, 11):  # boots
                 limb = legs(p, joints, 0.15)
             elif number in (8, 9):  # ribbon on one thigh
@@ -137,7 +141,9 @@ def child_limbs(mesh, number, P):
             elif number in (3, 4, 5):  # dress and its trim
                 limb = torso
             elif number == 0:  # skin: hands, thighs, shoulders, neck
-                if abs(middle[0]) > 0.24:
+                if abs(middle[0]) < 0.03 and high[1] > 0.8:  # neck
+                    limb = link.HEAD if p[1] > 0.8 else link.TORSO
+                elif abs(middle[0]) > 0.24:
                     limb = link.L_HAND if p[0] > 0 else link.R_HAND
                 elif high[1] < 0.5:
                     limb = link.WAIST if p[1] > 0.45 else legs(p, joints, 0.15)
@@ -165,6 +171,132 @@ def glb_components(mesh):
         for other in t[1:]:
             parent[find(welded[other])] = find(welded[t[0]])
     return np.array([find(a) for a in welded])
+
+
+# The eight eye states and four mouth states of the game, by the name of the texture it shows for each
+EYE_TEXTURES = ("Open", "Half", "Closedf", "RollLeft", "RollRight", "Shock", "Unk1", "Unk2")
+MOUTH_TEXTURES = ("Mouth1", "Mouth2", "Mouth3", "Mouth4")
+
+
+def face_parts(age, meshes, center):
+    """Splits the face into eyes, mouth and the skin behind them. Each is a list of (positions 3x3, uvs 3x2, material)."""
+    eyes, mouth, skin = [], [], []
+    for number, mesh in enumerate(meshes):
+        P = mesh["P"] - center
+        pieces = glb_components(mesh)
+        for t in mesh["I"]:
+            tri = (P[t], mesh["U"][t], mesh["mat"])
+            if age == "adult" and number == 6:
+                part = P[pieces == pieces[t[0]]]
+                high, middle = part[:, 1].max(), (part.min(0) + part.max(0)) / 2
+                if len(part) < 100 and high < 83.5:
+                    mouth.append((number, t))
+                elif len(part) < 100 and high < 87.8 and abs(middle[0]) > 1:
+                    eyes.append((number, t, tri))
+                else:
+                    skin.append(tri)
+            elif age == "child" and number in (13, 14, 15):
+                eyes.append((number, t, tri))
+            elif age == "child" and number == 18:
+                mouth.append((number, t))
+            elif age == "child" and number == 12:
+                skin.append(tri)
+    return eyes, mouth, skin
+
+
+def raster(triangles, low, high, size):
+    """Front view of some triangles inside the box low..high, as an RGBA array, and the depth of every pixel."""
+    w, h = size
+    image = np.zeros((h, w, 4))
+    depth = np.full((h, w), -1e30)
+    gx, gy = np.meshgrid(low[0] + (np.arange(w) + 0.5) / w * (high[0] - low[0]),
+                         high[1] - (np.arange(h) + 0.5) / h * (high[1] - low[1]))
+    for P, U, material in triangles:
+        x, y = P[:, 0], P[:, 1]
+        den = (y[1] - y[2]) * (x[0] - x[2]) + (x[2] - x[1]) * (y[0] - y[2])
+        if abs(den) < 1e-12:
+            continue
+        a = ((y[1] - y[2]) * (gx - x[2]) + (x[2] - x[1]) * (gy - y[2])) / den
+        b = ((y[2] - y[0]) * (gx - x[2]) + (x[0] - x[2]) * (gy - y[2])) / den
+        weights = np.stack([a, b, 1 - a - b], -1)
+        inside = (weights >= -1e-4).all(-1)
+        z = weights @ P[:, 2]
+        if material["image"] is None:
+            color = np.broadcast_to(np.append(material["color"], 255), (h, w, 4))
+        else:
+            texels = np.array(material["image"])
+            th, tw = texels.shape[:2]
+            uv = weights @ U
+            color = texels[(np.floor(uv[..., 1] * th).astype(int)) % th, (np.floor(uv[..., 0] * tw).astype(int)) % tw]
+        ok = inside & (z > depth) & (color[..., 3] >= 100)
+        image[ok], depth[ok] = color[ok], z[ok]
+    return image, depth
+
+
+def eye_textures(eyes, skin):
+    """The open eyes seen from the front, and the other seven states painted from them."""
+    size = (128, 64)
+    points = np.concatenate([tri[0] for _, _, tri in eyes])
+    low, high = points.min(0), points.max(0)
+    image, _ = raster([tri for _, _, tri in eyes], low, high, size)
+    covered = image[..., 3] > 0
+    image[~covered] = np.append(skin, 255)
+    lash = (90, 25, 35)
+    halves = []
+    for half in (slice(0, 64), slice(64, 128)):
+        ys, xs = np.nonzero(covered[:, half])
+        halves.append((half, int(xs.min()) + half.start, int(ys.min()), int(xs.max()) + half.start, int(ys.max())))
+
+    def state(name):
+        out = image.copy()
+        dx = {"RollLeft": 6, "RollRight": -6}.get(name, 0)
+        dy = 6 if name == "Unk1" else 0
+        if dx or dy:
+            moved = np.roll(out, (dy, dx), (0, 1))
+            out[covered] = moved[covered]
+        lines = Image.new("RGBA", size)
+        draw = ImageDraw.Draw(lines)
+        for index, (half, left, top, right, bottom) in enumerate(halves):
+            h = bottom - top
+            if name in ("Half", "Closedf", "Unk2"):
+                edge = top + int(h * (0.5 if name == "Half" else 1.0)) + 1
+                lid = np.zeros_like(covered)
+                lid[:edge, half] = covered[:edge, half]
+                out[lid] = np.append(skin, 255)
+            if name == "Half":
+                draw.line((left, top + h // 2, right, top + h // 2), fill=lash, width=4)
+            elif name == "Closedf":
+                draw.arc((left, top + h * 0.15, right, top + h * 0.75), 15, 165, fill=lash, width=4)
+            elif name == "Unk2":  # screwed shut: > <
+                a, b = (left + 3, right - 3) if index == 0 else (right - 3, left + 3)
+                draw.line((a, top + h * 0.3, b, top + h * 0.55, a, top + h * 0.8), fill=lash, width=4, joint="curve")
+        marks = np.array(lines)
+        out[marks[..., 3] > 0] = marks[marks[..., 3] > 0]
+        out[..., 3] = 255
+        return Image.fromarray(out.astype(np.uint8), "RGBA")
+
+    return (low, high), [state(name) for name in EYE_TEXTURES]
+
+
+def mouth_textures():
+    """Closed, half open, open and smiling, drawn over nothing: the face shows around them."""
+    line, inside, tongue = (120, 45, 50, 255), (110, 25, 40, 255), (235, 120, 130, 255)
+    images = []
+    for name in MOUTH_TEXTURES:
+        image = Image.new("RGBA", (256, 128))
+        draw = ImageDraw.Draw(image)
+        if name == "Mouth1":
+            draw.arc((68, 0, 188, 72), 55, 125, fill=line, width=12)
+        elif name == "Mouth4":
+            draw.chord((68, 8, 188, 100), 0, 180, fill=inside, outline=line, width=8)
+            draw.chord((98, 72, 158, 100), 180, 360, fill=tongue)
+        else:
+            box = (92, 36, 164, 90) if name == "Mouth2" else (76, 16, 180, 116)
+            draw.ellipse(box, fill=inside, outline=line, width=8)
+            middle, bottom = (box[0] + box[2]) / 2, box[3]
+            draw.chord((middle - 30, bottom - 34, middle + 30, bottom - 8), 0, 180, fill=tongue)
+        images.append(image.resize((64, 32), Image.LANCZOS))
+    return images
 
 
 def joints_for(settings):
@@ -247,54 +379,138 @@ class Model:
         names, joints = joints_for(settings)
         self.ref = link.reference_pose(rig, age, names, joints, settings["scale"])
         self.scale = settings["scale"]
-        self.textures = []  # (image, cutout)
-        keys = {}
-        limbs_of = adult_limbs if age == "adult" else child_limbs
+        self.textures = []  # (path, width, height, cutout)
+        self.files = {}
         # limb -> list of (texture, [(vertex limb, x, y, z, s, t, nx, ny, nz)] * 3)
         self.triangles = {}
+        keys = {}
+        limbs_of = adult_limbs if age == "adult" else child_limbs
+        folder, prefix = FOLDER[age]
+
+        eyes, mouth, skin_triangles = face_parts(age, meshes, center)
+        replaced = {(number, tuple(t)) for number, t, *_ in eyes + mouth}
+
+        # Skin color: what the face shows beside the mouth
+        mouth_y, mouth_w, mouth_h = settings["mouth"]
+        side, _ = raster(skin_triangles, (-mouth_w, mouth_y - mouth_h / 4), (mouth_w, mouth_y + mouth_h / 4), (64, 16))
+        cheek = side[..., :3][side[..., 3] > 0]
+        skin = np.median(cheek[cheek.sum(1) > 400], axis=0).astype(int)
 
         for number, mesh in enumerate(meshes):
             material = mesh["mat"]["index"]
-            if material not in keys:
-                keys[material] = len(self.textures)
-                self.textures.append(material_image(mesh["mat"]))
-            texture = keys[material]
-            width, height = self.textures[texture][0].size
+            keep = [t for t in mesh["I"] if (number, tuple(t)) not in replaced]
             P = mesh["P"] - center
             limbs = limbs_of(mesh, number, P)
-            if "head" in settings:
-                # The doll's head is far bigger than young Link's: shrink it around the neck
-                neck, factor = settings["head"]
-                pivot = np.array([0, neck, 0])
-                P = np.where((limbs == link.HEAD)[:, None], pivot + (P - pivot) * factor, P)
-            model = np.stack([P[:, 0], -P[:, 2], P[:, 1]], axis=1)
-            normals = link.to_game(link.vertex_normals(model, mesh["I"]))
-            game = link.to_game(model)
-            local, local_n = np.zeros_like(game), np.zeros_like(game)
-            for limb in np.unique(limbs):
-                origin, R, stretch = self.ref[limb]
-                pick = limbs == limb
-                v = (game[pick] - origin) @ R * self.scale
-                v[:, 0] *= stretch
-                local[pick] = v
-                local_n[pick] = normals[pick] @ R
-            assert np.abs(local).max() < 32000
+            normals = link.vertex_normals(np.stack([P[:, 0], -P[:, 2], P[:, 1]], axis=1), mesh["I"])
+            P = self.fit(settings, P, limbs)
+            if not keep:
+                continue
+            if material not in keys:
+                image, cutout = material_image(mesh["mat"])
+                keys[material] = self.add_texture(f"objects/{folder}/teto/texture{len(self.textures)}", image, cutout)
+            self.add(keys[material], P, mesh["U"], limbs, link.to_game(normals), keep)
 
-            for t in mesh["I"]:
-                uv = mesh["U"][t] - np.floor(mesh["U"][t].min(0))
-                st = np.clip(np.round(uv * [width * 32, height * 32]), -32768, 32767).astype(int)
-                corners = []
-                for i, v in enumerate(t):
-                    n = np.clip(np.round(local_n[v] * 127), -127, 127).astype(int)
-                    p = np.round(local[v]).astype(int)
-                    corners.append((int(limbs[v]), *map(int, p), *map(int, st[i]), *map(int, n)))
-                used = [c[0] for c in corners]
-                # A hand is swapped for the game's own when it holds something: nothing that has to stay may be in it
-                if any(u in (link.L_HAND, link.R_HAND) for u in used) and len(set(used)) > 1:
-                    owner = next(u for u in used if u not in (link.L_HAND, link.R_HAND))
-                else:
-                    owner = max(used, key=lambda u: (used.count(u), u))
-                self.triangles.setdefault(owner, []).append((texture, corners))
+        # Eyes and mouth use whatever texture the game puts in segments 8 and 9, which the mod replaces with these
+        (low, high), states = eye_textures(eyes, skin)
+        for name, image in zip(EYE_TEXTURES, states):
+            self.files[f"objects/{folder}/{prefix}Eyes{name}Tex"] = binary_texture(image)
+        key = self.add_texture(">0x08000000", states[0], False, keep_file=False)
+        for number, mesh in enumerate(meshes):
+            triangles = [t for n, t, _ in eyes if n == number]
+            if not triangles:
+                continue
+            P = mesh["P"] - center
+            normals = link.vertex_normals(np.stack([P[:, 0], -P[:, 2], P[:, 1]], axis=1), mesh["I"])
+            uv = (P[:, :2] - (low[0], high[1])) / (high[0] - low[0], -(high[1] - low[1]))
+            limbs = np.full(len(P), link.HEAD)
+            self.add(key, self.fit(settings, P, limbs), uv, limbs, link.to_game(normals), triangles, wrap=False)
+
+        # The mouth: a small patch lying on the face
+        mouths = mouth_textures()
+        for name, image in zip(MOUTH_TEXTURES, mouths):
+            self.files[f"objects/{folder}/{prefix}{name}Tex"] = binary_texture(image)
+        key = self.add_texture(">0x09000000", mouths[0], True, keep_file=False)
+        columns, rows = 4, 3
+        box_low = (-mouth_w / 2, mouth_y - mouth_h / 2)
+        box_high = (mouth_w / 2, mouth_y + mouth_h / 2)
+        _, depth = raster(skin_triangles, box_low, box_high, (65, 65))
+        P, U = [], []
+        for r in range(rows + 1):
+            for c in range(columns + 1):
+                u, v = c / columns, r / rows
+                # The furthest front the face comes near this point, so the patch never sinks into it
+                px, py = int(round(u * 64)), int(round(v * 64))
+                near = depth[max(py - 6, 0):py + 7, max(px - 6, 0):px + 7]
+                P.append((box_low[0] + u * mouth_w, box_high[1] - v * mouth_h, near.max() + mouth_w * 0.03))
+                U.append((u, v))
+        P, U = np.array(P), np.array(U)
+        grid = []
+        for r in range(rows):
+            for c in range(columns):
+                a = r * (columns + 1) + c
+                b = a + columns + 1
+                grid += [(a, b, a + 1), (a + 1, b, b + 1)]
+        limbs = np.full(len(P), link.HEAD)
+        normals = np.tile((0.0, 0.0, 1.0), (len(P), 1))
+        self.add(key, self.fit(settings, P, limbs), U, limbs, normals, np.array(grid), wrap=False)
+
+    def add_texture(self, path, image, cutout, keep_file=True):
+        if keep_file:
+            self.files[path] = binary_texture(image)
+        self.textures.append((path, *image.size, cutout))
+        return len(self.textures) - 1
+
+    def fit(self, settings, P, limbs):
+        """Changes of proportion, done on the model before it is split among the limbs."""
+        head = (limbs == link.HEAD)[:, None]
+        P = P.copy()
+        if "head" in settings:
+            # The doll's head is far bigger than young Link's: shrink it around the neck
+            neck, factor = settings["head"]
+            pivot = np.array([0, neck, 0])
+            P = np.where(head, pivot + (P - pivot) * factor, P)
+        P[:, 1] -= head[:, 0] * settings["head_drop"]
+        if settings["hand_size"]:
+            # Small hands in wide cuffs: grow them and set each one just past its wrist, the point it turns
+            # around, so that turning it does not push it through the sleeve
+            elbow, wrist = (np.array(settings["joints"][n]) for n in ("elbow", "wrist"))
+            out = (wrist - elbow) / np.linalg.norm(wrist - elbow)
+            for limb, sign in ((link.L_HAND, 1), (link.R_HAND, -1)):
+                pick = limbs == limb
+                if pick.any():
+                    middle = (P[pick].min(0) + P[pick].max(0)) / 2
+                    target = (wrist + out * 0.022) * (sign, 1, 1)
+                    P[pick] = target + (P[pick] - middle) * settings["hand_size"]
+        return P
+
+    def add(self, texture, P, U, limbs, normals, triangles, wrap=True):
+        width, height = self.textures[texture][1:3]
+        game = link.to_game(np.stack([P[:, 0], -P[:, 2], P[:, 1]], axis=1))
+        local, local_n = np.zeros_like(game), np.zeros_like(game)
+        for limb in np.unique(limbs):
+            origin, R, stretch = self.ref[limb]
+            pick = limbs == limb
+            v = (game[pick] - origin) @ R * self.scale
+            v[:, 0] *= stretch
+            local[pick] = v
+            local_n[pick] = normals[pick] @ R
+        assert np.abs(local).max() < 32000
+
+        for t in triangles:
+            uv = U[t] - np.floor(U[t].min(0)) if wrap else U[t]
+            st = np.clip(np.round(uv * [width * 32, height * 32]), -32768, 32767).astype(int)
+            corners = []
+            for i, v in enumerate(t):
+                n = np.clip(np.round(local_n[v] * 127), -127, 127).astype(int)
+                p = np.round(local[v]).astype(int)
+                corners.append((int(limbs[v]), *map(int, p), *map(int, st[i]), *map(int, n)))
+            used = [c[0] for c in corners]
+            # A hand is swapped for the game's own when it holds something: nothing that has to stay may be in it
+            if any(u in (link.L_HAND, link.R_HAND) for u in used) and len(set(used)) > 1:
+                owner = next(u for u in used if u not in (link.L_HAND, link.R_HAND))
+            else:
+                owner = max(used, key=lambda u: (used.count(u), u))
+            self.triangles.setdefault(owner, []).append((texture, corners))
 
 
 def display_list(model, limb, folder, name, files):
@@ -304,6 +520,7 @@ def display_list(model, limb, folder, name, files):
         element("SetCycleType", G_CYC_2CYCLE=1),
         element("SetRenderMode", Mode1="G_RM_FOG_SHADE_A", Mode2="G_RM_AA_ZB_OPA_SURF2"),
         element("Texture", S=65535, T=65535, Level=0, Tile=0, On=1),
+        element("SetTextureLUT", Mode="G_TT_NONE"),
         element("SetCombineLERP", A0="G_CCMUX_TEXEL0", B0="G_CCMUX_0", C0="G_CCMUX_SHADE", D0="G_CCMUX_0",
                 Aa0="G_ACMUX_0", Ab0="G_ACMUX_0", Ac0="G_ACMUX_0", Ad0="G_ACMUX_TEXEL0",
                 A1="G_CCMUX_0", B1="G_CCMUX_0", C1="G_CCMUX_0", D1="G_CCMUX_COMBINED",
@@ -321,13 +538,11 @@ def display_list(model, limb, folder, name, files):
     triangles = model.triangles.get(limb, [])
     current = limb
     for texture in sorted({t for t, _ in triangles}):
-        image, cutout = model.textures[texture]
-        texture_path = f"objects/{folder}/teto/texture{texture}"
-        files[texture_path] = binary_texture(image)
+        texture_path, width, height, cutout = model.textures[texture]
         commands.append(element("PipeSync"))
         commands.append(element("SetRenderMode", Mode1="G_RM_FOG_SHADE_A",
                                 Mode2="G_RM_AA_ZB_TEX_EDGE2" if cutout else "G_RM_AA_ZB_OPA_SURF2"))
-        commands += texture_commands(texture_path, *image.size)
+        commands += texture_commands(texture_path.replace(">", "&gt;"), width, height)
         for batch_vertices, batch_triangles in link.make_batches([c for t, c in triangles if t == texture]):
             start = 0
             while start < len(batch_vertices):
@@ -365,6 +580,7 @@ def build(adult, child, out):
     files = {}
     for age, path in (("adult", adult), ("child", child)):
         model = Model(age, path, rig)
+        files.update(model.files)
         folder, prefix = FOLDER[age]
         lists = [(limb, name) for limb, name in PARTS[age].items()]
         lists += [(limb, name) for limb, names in HANDS[age].items() for name in names]
