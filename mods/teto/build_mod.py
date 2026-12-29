@@ -16,7 +16,7 @@ import zipfile
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 HERE = Path(__file__).resolve().parent
 sys.path.append(str(HERE.parent.parent / "remix-models" / "link"))
@@ -52,7 +52,7 @@ SETTINGS = {
     "adult": dict(scale=69.0, spine=62.0, joints={
         "leg": (4.3, 53.0, 0.0), "knee": (4.3, 28.0, 0.0), "ankle": (4.3, 7.4, 0.0),
         "arm": (6.7, 76.8, -0.3), "elbow": (17.5, 70.0, -0.3), "wrist": (28.2, 63.3, -0.3)},
-                  head_drop=0.45, hand_size=None, mouth=(83.0, 1.9, 1.5)),
+                  head_drop=0.45, hand_size=None, mouth=(82.85, 2.0, 1.5)),
     "child": dict(scale=3400.0, spine=0.62, head=(0.83, 0.8), joints={
         "leg": (0.085, 0.47, 0.0), "knee": (0.085, 0.31, 0.0), "ankle": (0.085, 0.14, 0.0),
         "arm": (0.10, 0.80, 0.0), "elbow": (0.185, 0.675, 0.0), "wrist": (0.267, 0.468, 0.01)},
@@ -178,8 +178,14 @@ EYE_TEXTURES = ("Open", "Half", "Closedf", "RollLeft", "RollRight", "Shock", "Un
 MOUTH_TEXTURES = ("Mouth1", "Mouth2", "Mouth3", "Mouth4")
 
 
+LIPS = ((-1.5, 81.9), (1.5, 83.6))  # where the adult face has its lips drawn
+# Folds of the adult face that the light would draw behind an expression: the lips, and the rim of each eye
+FOLDS = (((-1.7, 81.5), (1.7, 83.7)), ((-4.4, 84.0), (-0.9, 87.9)), ((0.9, 84.0), (4.4, 87.9)))
+
+
 def face_parts(age, meshes, center):
-    """Splits the face into eyes, mouth and the skin behind them. Each is a list of (positions 3x3, uvs 3x2, material)."""
+    """Splits the face into eyes, mouth and the skin behind them. The eyes are (mesh number, triangle, (positions
+    3x3, uvs 3x2, material), layer), layer being the eyeball, the iris or the lashes around them."""
     eyes, mouth, skin = [], [], []
     for number, mesh in enumerate(meshes):
         P = mesh["P"] - center
@@ -189,19 +195,33 @@ def face_parts(age, meshes, center):
             if age == "adult" and number == 6:
                 part = P[pieces == pieces[t[0]]]
                 high, middle = part[:, 1].max(), (part.min(0) + part.max(0)) / 2
+                x, y = P[t][:, 0].mean(), P[t][:, 1].mean()
                 if len(part) < 100 and high < 83.5:
                     mouth.append((number, t))
                 elif len(part) < 100 and high < 87.8 and abs(middle[0]) > 1:
-                    eyes.append((number, t, tri))
+                    eyes.append((number, t, tri, "ball"))
+                elif 1 < abs(x) < 4.8 and 83.8 < y < 88 and sample(tri).sum() < 150:  # the black around an eye
+                    eyes.append((number, t, tri, "lashes"))
                 else:
                     skin.append(tri)
             elif age == "child" and number in (13, 14, 15):
-                eyes.append((number, t, tri))
+                eyes.append((number, t, tri, {13: "ball", 14: "lashes", 15: "iris"}[number]))
             elif age == "child" and number == 18:
                 mouth.append((number, t))
             elif age == "child" and number == 12:
                 skin.append(tri)
     return eyes, mouth, skin
+
+
+def sample(triangle):
+    """The color in the middle of a triangle."""
+    _, U, material = triangle
+    if material["image"] is None:
+        return np.array(material["color"][:3], int)
+    texels = np.array(material["image"])
+    u, v = U.mean(0)
+    return texels[int(np.floor(v * texels.shape[0])) % texels.shape[0],
+                  int(np.floor(u * texels.shape[1])) % texels.shape[1], :3].astype(int)
 
 
 def raster(triangles, low, high, size):
@@ -233,28 +253,48 @@ def raster(triangles, low, high, size):
     return image, depth
 
 
-def eye_textures(eyes, skin):
-    """The open eyes seen from the front, and the other seven states painted from them."""
-    size = (128, 64)
-    points = np.concatenate([tri[0] for _, _, tri in eyes])
+def eye_textures(eyes, skin, skin_triangles, cutout):
+    """The open eyes seen from the front, and the other seven states painted from them. With cutout, what is not
+    eye stays see-through, to be laid on a face that is whole behind it; without, it is painted like skin."""
+    size, big = (128, 64), (512, 256)
+    points = np.concatenate([e[2][0] for e in eyes])
     low, high = points.min(0), points.max(0)
-    image, _ = raster([tri for _, _, tri in eyes], low, high, size)
-    covered = image[..., 3] > 0
-    image[~covered] = np.append(skin, 255)
-    lash = (90, 25, 35)
+    layers, depths = {}, {}
+    for layer in ("ball", "iris", "lashes"):
+        triangles = [e[2] for e in eyes if e[3] == layer]
+        image = np.zeros((big[1], big[0], 4))
+        depth = np.full((big[1], big[0]), -1e30)
+        if triangles:
+            image, depth = raster(triangles, low, high, big)
+        if cutout:  # what the whole face covered in the model stays covered
+            _, face = raster(skin_triangles, low, high, big)
+            image[depth < face] = 0
+        layers[layer], depths[layer] = image, depth
+    covered = np.any([v[..., 3] > 0 for v in layers.values()], axis=0)
+    lash = (90, 25, 35, 255)
     halves = []
-    for half in (slice(0, 64), slice(64, 128)):
+    for half in (slice(0, 256), slice(256, 512)):
         ys, xs = np.nonzero(covered[:, half])
         halves.append((half, int(xs.min()) + half.start, int(ys.min()), int(xs.max()) + half.start, int(ys.max())))
 
     def state(name):
-        out = image.copy()
-        dx = {"RollLeft": 6, "RollRight": -6}.get(name, 0)
-        dy = 6 if name == "Unk1" else 0
-        if dx or dy:
-            moved = np.roll(out, (dy, dx), (0, 1))
-            out[covered] = moved[covered]
-        lines = Image.new("RGBA", size)
+        out = np.zeros((big[1], big[0], 4))
+        if not cutout:
+            out[:] = np.append(skin, 255)
+        dx = {"RollLeft": 24, "RollRight": -24}.get(name, 0)
+        dy = 24 if name == "Unk1" else 0
+        ball, iris, lashes = layers["ball"], layers["iris"], layers["lashes"]
+        inside = ball[..., 3] > 0
+        if iris[..., 3].any():  # the iris moves over the white
+            iris = np.roll(iris, (dy, dx), (0, 1))
+        elif dx or dy:  # the iris is painted on the eyeball
+            ball = np.where(inside[..., None], np.roll(ball, (dy, dx), (0, 1)), ball)
+        out = np.where(inside[..., None], np.where(ball[..., 3:] > 0, ball, out), out)
+        out = np.where((inside & (iris[..., 3] > 0))[..., None], iris, out)
+        front = (lashes[..., 3] > 0) & (~inside | (depths["lashes"] >= depths["ball"]))
+        out = np.where(front[..., None], lashes, out)
+
+        lines = Image.new("RGBA", big)
         draw = ImageDraw.Draw(lines)
         for index, (half, left, top, right, bottom) in enumerate(halves):
             h = bottom - top
@@ -262,20 +302,98 @@ def eye_textures(eyes, skin):
                 edge = top + int(h * (0.5 if name == "Half" else 1.0)) + 1
                 lid = np.zeros_like(covered)
                 lid[:edge, half] = covered[:edge, half]
-                out[lid] = np.append(skin, 255)
+                out[lid] = 0 if cutout else np.append(skin, 255)
             if name == "Half":
-                draw.line((left, top + h // 2, right, top + h // 2), fill=lash, width=4)
+                draw.line((left + 8, top + h // 2, right - 8, top + h // 2), fill=lash, width=16)
             elif name == "Closedf":
-                draw.arc((left, top + h * 0.15, right, top + h * 0.75), 15, 165, fill=lash, width=4)
+                draw.arc((left + 8, top + h * 0.15, right - 8, top + h * 0.75), 15, 165, fill=lash, width=16)
             elif name == "Unk2":  # screwed shut: > <
-                a, b = (left + 3, right - 3) if index == 0 else (right - 3, left + 3)
-                draw.line((a, top + h * 0.3, b, top + h * 0.55, a, top + h * 0.8), fill=lash, width=4, joint="curve")
+                a, b = (left + 20, right - 20) if index == 0 else (right - 20, left + 20)
+                draw.line((a, top + h * 0.3, b, top + h * 0.55, a, top + h * 0.8), fill=lash, width=16,
+                          joint="curve")
         marks = np.array(lines)
         out[marks[..., 3] > 0] = marks[marks[..., 3] > 0]
-        out[..., 3] = 255
-        return Image.fromarray(out.astype(np.uint8), "RGBA")
+
+        # Shrink, averaging only what is there
+        blocks = out.reshape(size[1], 4, size[0], 4, 4)
+        solid = blocks[..., 3:] > 0
+        count = solid.sum(axis=(1, 3))
+        small = np.zeros((size[1], size[0], 4))
+        small[..., :3] = (blocks[..., :3] * solid).sum(axis=(1, 3)) / np.maximum(count, 1)
+        small[..., 3] = np.where(count[..., 0] >= 8, 255, 0)
+        return Image.fromarray(small.round().astype(np.uint8), "RGBA")
 
     return (low, high), [state(name) for name in EYE_TEXTURES]
+
+
+def smooth_folds(P, normals):
+    """Lips and eye sockets are also folds in the adult face, which the light would still draw around a shut eye
+    or an open mouth: shade over them as if the skin were smooth, going by the face around each. P is (x left,
+    y up, z front), normals (x, -front, y)."""
+    front = P[:, 2] > 0
+    terms = np.stack([np.ones(len(P)), P[:, 0], P[:, 1], P[:, 0] ** 2, P[:, 1] ** 2], axis=1)
+    result = normals.copy()
+    for low, high in FOLDS:
+        def box(margin):
+            return (front & (P[:, 0] > low[0] - margin) & (P[:, 0] < high[0] + margin)
+                    & (P[:, 1] > low[1] - margin) & (P[:, 1] < high[1] + margin))
+        inside = box(0)
+        around = box(1.2) & ~inside
+        smooth = terms[inside] @ np.linalg.lstsq(terms[around], normals[around], rcond=None)[0]
+        result[inside] = smooth / np.linalg.norm(smooth, axis=1, keepdims=True)
+    return result
+
+
+def face_patch(skin_triangles, low, high, columns, rows, lift):
+    """A grid lying on the face over the box low..high, lift in front of it: positions, uvs and triangles."""
+    n = 129
+    _, depth = raster(skin_triangles, low, high, (n, n))
+    reach = max(1, int(n / max(columns, rows) / 2))
+    P, U = [], []
+    for r in range(rows + 1):
+        for c in range(columns + 1):
+            u, v = c / columns, r / rows
+            # The furthest front the face comes near this point, so the patch never sinks into it
+            px, py = int(round(u * (n - 1))), int(round(v * (n - 1)))
+            near = depth[max(py - reach, 0):py + reach + 1, max(px - reach, 0):px + reach + 1]
+            z = near.max() if near.max() > -1e29 else depth.max()
+            P.append((low[0] + u * (high[0] - low[0]), high[1] - v * (high[1] - low[1]), z + lift))
+            U.append((u, v))
+    triangles = []
+    for r in range(rows):
+        for c in range(columns):
+            a = r * (columns + 1) + c
+            b = a + columns + 1
+            triangles += [(a, b, a + 1), (a + 1, b, b + 1)]
+    return np.array(P), np.array(U), np.array(triangles)
+
+
+def erase_mouth(meshes, center, box_low, box_high):
+    """Paints out the lips drawn on the adult face, which would show behind the mouths of the game."""
+    mesh = meshes[6]
+    P = mesh["P"] - center
+    image = mesh["mat"]["image"]
+    near, colors = [], []
+    for t in mesh["I"]:
+        x, y, z = P[t].mean(0)
+        if box_low[0] < x < box_high[0] and box_low[1] < y < box_high[1] and z > 0:
+            near.append(t)
+            colors.append(sample((P[t], mesh["U"][t], mesh["mat"])))
+    plain = np.median(colors, axis=0)  # the skin around the lips
+    mask = Image.new("L", image.size)
+    draw = ImageDraw.Draw(mask)
+    for t, color in zip(near, colors):
+        if np.abs(color - plain).sum() < 90:  # not the teeth or another part that shares the box
+            uv = mesh["U"][t]
+            uv = uv - np.floor(uv.min(0))
+            draw.polygon([tuple(c) for c in uv * image.size], fill=255, outline=255)
+    texels = np.array(image)
+    pick = np.array(mask.filter(ImageFilter.MaxFilter(3))) > 0
+    texels[pick & (np.abs(texels[..., :3].astype(int) - plain).sum(-1) > 6), :3] = plain.round()
+    edited = Image.fromarray(texels, image.mode)
+    for other in meshes:  # every mesh that draws with this texture
+        if other["mat"]["index"] == mesh["mat"]["index"]:
+            other["mat"]["image"] = edited
 
 
 def mouth_textures():
@@ -388,7 +506,9 @@ class Model:
         folder, prefix = FOLDER[age]
 
         eyes, mouth, skin_triangles = face_parts(age, meshes, center)
-        replaced = {(number, tuple(t)) for number, t, *_ in eyes + mouth}
+        replaced = {(e[0], tuple(e[1])) for e in eyes + mouth}
+        if age == "adult":
+            erase_mouth(meshes, center, *LIPS)
 
         # Skin color: what the face shows beside the mouth
         mouth_y, mouth_w, mouth_h = settings["mouth"]
@@ -402,6 +522,8 @@ class Model:
             P = mesh["P"] - center
             limbs = limbs_of(mesh, number, P)
             normals = link.vertex_normals(np.stack([P[:, 0], -P[:, 2], P[:, 1]], axis=1), mesh["I"])
+            if age == "adult" and number == 6:
+                normals = smooth_folds(P, normals)
             P = self.fit(settings, P, limbs)
             if not keep:
                 continue
@@ -411,48 +533,42 @@ class Model:
             self.add(keys[material], P, mesh["U"], limbs, link.to_game(normals), keep)
 
         # Eyes and mouth use whatever texture the game puts in segments 8 and 9, which the mod replaces with these
-        (low, high), states = eye_textures(eyes, skin)
+        # The doll's face is a whole ball behind its eyes: they are laid on it, and leave no rim when shut.
+        # The adult's eyes are holes in the face, so their own triangles stay and get the texture.
+        flat = age == "child"
+        (low, high), states = eye_textures(eyes, skin, skin_triangles, flat)
         for name, image in zip(EYE_TEXTURES, states):
             self.files[f"objects/{folder}/{prefix}Eyes{name}Tex"] = binary_texture(image)
-        key = self.add_texture(">0x08000000", states[0], False, keep_file=False)
-        for number, mesh in enumerate(meshes):
-            triangles = [t for n, t, _ in eyes if n == number]
-            if not triangles:
-                continue
-            P = mesh["P"] - center
-            normals = link.vertex_normals(np.stack([P[:, 0], -P[:, 2], P[:, 1]], axis=1), mesh["I"])
-            uv = (P[:, :2] - (low[0], high[1])) / (high[0] - low[0], -(high[1] - low[1]))
+        key = self.add_texture(">0x08000000", states[0], flat, keep_file=False)
+        if flat:
+            P, U, grid = face_patch(skin_triangles, low[:2], high[:2], 24, 10, (high[0] - low[0]) * 0.012)
             limbs = np.full(len(P), link.HEAD)
-            self.add(key, self.fit(settings, P, limbs), uv, limbs, link.to_game(normals), triangles, wrap=False)
+            normals = link.vertex_normals(np.stack([P[:, 0], -P[:, 2], P[:, 1]], axis=1), grid)
+            normals = link.to_game(normals if normals[:, 1].mean() < 0 else -normals)
+            self.add(key, self.fit(settings, P, limbs), U, limbs, normals, grid, wrap=False)
+        else:
+            for number, mesh in enumerate(meshes):
+                triangles = [e[1] for e in eyes if e[0] == number]
+                if not triangles:
+                    continue
+                P = mesh["P"] - center
+                normals = link.vertex_normals(np.stack([P[:, 0], -P[:, 2], P[:, 1]], axis=1), mesh["I"])
+                normals = smooth_folds(P, normals)
+                uv = (P[:, :2] - (low[0], high[1])) / (high[0] - low[0], -(high[1] - low[1]))
+                limbs = np.full(len(P), link.HEAD)
+                self.add(key, self.fit(settings, P, limbs), uv, limbs, link.to_game(normals), triangles, wrap=False)
 
         # The mouth: a small patch lying on the face
         mouths = mouth_textures()
         for name, image in zip(MOUTH_TEXTURES, mouths):
             self.files[f"objects/{folder}/{prefix}{name}Tex"] = binary_texture(image)
         key = self.add_texture(">0x09000000", mouths[0], True, keep_file=False)
-        columns, rows = 4, 3
         box_low = (-mouth_w / 2, mouth_y - mouth_h / 2)
         box_high = (mouth_w / 2, mouth_y + mouth_h / 2)
-        _, depth = raster(skin_triangles, box_low, box_high, (65, 65))
-        P, U = [], []
-        for r in range(rows + 1):
-            for c in range(columns + 1):
-                u, v = c / columns, r / rows
-                # The furthest front the face comes near this point, so the patch never sinks into it
-                px, py = int(round(u * 64)), int(round(v * 64))
-                near = depth[max(py - 6, 0):py + 7, max(px - 6, 0):px + 7]
-                P.append((box_low[0] + u * mouth_w, box_high[1] - v * mouth_h, near.max() + mouth_w * 0.03))
-                U.append((u, v))
-        P, U = np.array(P), np.array(U)
-        grid = []
-        for r in range(rows):
-            for c in range(columns):
-                a = r * (columns + 1) + c
-                b = a + columns + 1
-                grid += [(a, b, a + 1), (a + 1, b, b + 1)]
+        P, U, grid = face_patch(skin_triangles, box_low, box_high, 4, 3, mouth_w * 0.03)
         limbs = np.full(len(P), link.HEAD)
         normals = np.tile((0.0, 0.0, 1.0), (len(P), 1))
-        self.add(key, self.fit(settings, P, limbs), U, limbs, normals, np.array(grid), wrap=False)
+        self.add(key, self.fit(settings, P, limbs), U, limbs, normals, grid, wrap=False)
 
     def add_texture(self, path, image, cutout, keep_file=True):
         if keep_file:
